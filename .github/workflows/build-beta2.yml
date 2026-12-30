@@ -2,6 +2,9 @@ name: Build beta2
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - beta2-24a5370h
 
 jobs:
   build:
