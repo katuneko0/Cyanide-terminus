@@ -693,6 +693,19 @@ static BOOL RCWriteMonotonicMax64(uint64_t address, uint64_t value,
     return NO;
 }
 
+/* The guard fields are armed through RCWriteMonotonicMax64. On the socket
+ * carrier that write is exact (see above and RCIOKmax64 in duo_worker_io.m),
+ * so it can lower a field a previous session left at the armed value; no
+ * ordering requirement applies. On the ANE max carrier the write can only
+ * raise the field, so the armed value must be at least the current one --
+ * equality is fine, it is exactly the residue a previous session leaves
+ * behind, and the readback still verifies the armed value. */
+static BOOL RCGuardFieldsArmable(uint64_t originalMachInfo, uint64_t machInfo,
+                                 uint64_t originalCode, uint64_t guardCode) {
+    if (krw_uses_socket_carrier()) return YES;
+    return machInfo >= originalMachInfo && guardCode >= originalCode;
+}
+
 static BOOL RCQuiesceTransport(uint32_t timeoutMs, krw_log_block_t logger,
                                NSError **error, NSString *phase) {
     RCLog(logger,
@@ -8311,8 +8324,13 @@ static BOOL RCAcquireTargetTaskPort(
     unsigned astShift = (o->thread_ast & 7U) * 8U;
     uint64_t astBit = (uint64_t)RCASTGuard << astShift;
     astWord = originalASTWord | astBit;
+    RCLog(logger,
+        @"RC DUO TASK_PORT guard_fields original_info=0x%016llx info=0x%016llx original_code=0x%016llx code=0x%016llx socket=%d",
+        originalMachInfo, machInfo, originalCode, guardCode,
+        krw_uses_socket_carrier());
     if ((guard & 0xffff0000U) || (originalASTWord & astBit) ||
-        machInfo <= originalMachInfo || guardCode <= originalCode) {
+        !RCGuardFieldsArmable(originalMachInfo, machInfo,
+                              originalCode, guardCode)) {
         operationError = RCError(115,
             @"SpringBoard guard snapshot was not safe to arm");
         goto cleanup;
@@ -12097,7 +12115,12 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runFiveIcon,
             @"target thread already carried AST_GUARD");
         goto cleanup;
     }
-    if (machInfo <= originalMachInfo || guardCode <= originalCode) {
+    RCLog(logger,
+        @"RC DUO GUARD_FIELDS original_info=0x%016llx info=0x%016llx original_code=0x%016llx code=0x%016llx socket=%d",
+        originalMachInfo, machInfo, originalCode, guardCode,
+        krw_uses_socket_carrier());
+    if (!RCGuardFieldsArmable(originalMachInfo, machInfo,
+                              originalCode, guardCode)) {
         operationError = RCError(67,
             @"guard exception fields were not monotonic on H18");
         goto cleanup;
