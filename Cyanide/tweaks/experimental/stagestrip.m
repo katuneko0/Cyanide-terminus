@@ -1045,6 +1045,49 @@ static void stagestrip_log_class_name(const char *what, uint64_t obj)
            r_responds(obj, "existingSceneHandleForScene:") ? 1 : 0);
 }
 
+// Dump scene/handle-related method names of a class (instance + class
+// methods), bounded. Used to find the renamed scene-manager API on device.
+static void stagestrip_dump_scene_methods(const char *label, uint64_t cls)
+{
+    if (!r_is_objc_ptr(cls)) return;
+    for (int meta = 0; meta < 2; meta++) {
+        uint64_t target = meta
+            ? r_dlsym_call(R_TIMEOUT, "object_getClass", cls, 0, 0, 0, 0, 0, 0, 0)
+            : cls;
+        if (!target) continue;
+        uint64_t countBuf = r_dlsym_call(R_TIMEOUT, "malloc", 4, 0, 0, 0, 0, 0, 0, 0);
+        if (!countBuf) continue;
+        uint64_t list = r_dlsym_call(R_TIMEOUT, "class_copyMethodList",
+                                     target, countBuf, 0, 0, 0, 0, 0, 0);
+        uint32_t count = (uint32_t)(remote_read64(countBuf) & 0xffffffff);
+        r_free(countBuf);
+        if (!list || count == 0 || count > 2000) continue;
+        printf("[STAGE] mgr: %s %s methods=%u\n", label,
+               meta ? "class" : "instance", count);
+        uint32_t shown = 0;
+        for (uint32_t i = 0; i < count && shown < 80; i++) {
+            uint64_t method = remote_read64(list + (uint64_t)i * 8);
+            if (!method) continue;
+            uint64_t sel = r_dlsym_call(R_TIMEOUT, "method_getName",
+                                        method, 0, 0, 0, 0, 0, 0, 0);
+            uint64_t namePtr = sel
+                ? r_dlsym_call(R_TIMEOUT, "sel_getName", sel, 0, 0, 0, 0, 0, 0, 0)
+                : 0;
+            char name[160] = {0};
+            if (!namePtr ||
+                !stagestrip_read_remote_cstr(namePtr, name, sizeof(name)))
+                continue;
+            if (!strcasestr(name, "scene") && !strcasestr(name, "handle") &&
+                !strcasestr(name, "display") && !strcasestr(name, "shared"))
+                continue;
+            printf("[STAGE] mgr: %s %s %s\n", label,
+                   meta ? "+" : "-", name);
+            shown++;
+        }
+        r_free(list);
+    }
+}
+
 // One-shot probe when SBSceneManagerCoordinator does not resolve (iOS 27.0
 // beta 2): try likely renamed classes and identify the objects we can reach,
 // so one device run names the replacement.
@@ -1085,6 +1128,13 @@ static void stagestrip_probe_scene_classes_once(void)
     uint64_t ws = r_is_objc_ptr(wsCls) && r_responds(wsCls, "sharedInstance")
         ? r_msg2_main(wsCls, "sharedInstance", 0, 0, 0, 0) : 0;
     stagestrip_log_class_name("SBMainWorkspace sharedInstance", ws);
+
+    // Method dumps for the classes that do exist, to find the renamed API.
+    stagestrip_dump_scene_methods("SBSceneManager", r_class("SBSceneManager"));
+    stagestrip_dump_scene_methods("SBWindowSceneManager",
+                                  r_class("SBWindowSceneManager"));
+    stagestrip_dump_scene_methods("FBSceneManager", r_class("FBSceneManager"));
+    stagestrip_dump_scene_methods("SBApplication", r_class("SBApplication"));
 }
 
 // Get the main display SBSceneManager via SBSceneManagerCoordinator. Used to
