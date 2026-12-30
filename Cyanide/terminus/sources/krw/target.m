@@ -184,8 +184,16 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
         layout->readPostObjectLinkOffset != 0 &&
         layout->readSinkLowPlane == 237 &&
         layout->writeLowPlane == 93;
+    // Hybrid geometry pairs the legacy read sink planes with the redirect
+    // write planes and link. Only the subtype 10/11 plan below is
+    // confirmed for it; other subtypes keep failing before model load.
+    const BOOL hybridGeometry =
+        layout->readPostObjectLinkOffset != 0 &&
+        layout->readSinkLowPlane == 235 &&
+        layout->writeLowPlane == 93 &&
+        (hwxCPUSubtype == 10 || hwxCPUSubtype == 11);
     const BOOL m1IPad = KRWIsIPadAir5M1();
-    if (!legacyGeometry && !redirectGeometry) {
+    if (!legacyGeometry && !redirectGeometry && !hybridGeometry) {
         return KRWTargetFail(errorMessage,
             @"the derived ANE carrier geometry has no supported model plan");
     }
@@ -281,9 +289,20 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             break;
         case 10:
         case 11:
-            configured.transientZeroWrite = redirectGeometry;
-            configured.zeroMapCount = redirectGeometry ? 2 : 1;
-            zero = redirectGeometry ? &kZeroRedirect : &kZeroGeneric;
+            configured.transientZeroWrite =
+                redirectGeometry || hybridGeometry;
+            if (hybridGeometry) {
+                // The two-map zero_h18 carrier is rejected at program load
+                // (ANE code 6) with hybrid geometry, so use the generic
+                // one-map zero carrier and accept a completed load as well
+                // as the post-store reject.
+                configured.zeroMapCount = 1;
+                configured.acceptsCompletedLoad = YES;
+                zero = &kZeroGeneric;
+            } else {
+                configured.zeroMapCount = redirectGeometry ? 2 : 1;
+                zero = redirectGeometry ? &kZeroRedirect : &kZeroGeneric;
+            }
             break;
         default:
             break;
@@ -293,7 +312,8 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             [NSString stringWithFormat:
                 @"ANE subtype %u has no confirmed plan for %@ geometry",
                 hwxCPUSubtype,
-                redirectGeometry ? @"redirect" : @"legacy"]);
+                redirectGeometry ? @"redirect" :
+                hybridGeometry ? @"hybrid" : @"legacy"]);
     }
     // Legacy subtype 5 keeps the two-map zero carrier but saves the exact
     // caller procedure at plane 165. Other two-map callers use plane 163.

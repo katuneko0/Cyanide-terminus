@@ -1,0 +1,22 @@
+name: Build beta2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version
+      - name: Build unsigned IPA
+        run: ./build.sh
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cyanide-beta2-ipa
+          path: build/*.ipa
+          if-no-files-found: error

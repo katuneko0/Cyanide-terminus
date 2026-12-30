@@ -420,7 +420,19 @@ static bool KRWFindFunctionStart(const uint8_t *code, size_t length,
 {
     if (offset >= length || (offset & 3u)) return false;
     for (;;) {
-        if (KRWCodeWord(code, offset) == 0xd503245fu) {
+        const uint32_t word = KRWCodeWord(code, offset);
+        if (word == 0xd503245fu) { /* bti c */
+            *start = offset;
+            return true;
+        }
+        if (word == 0xd503237fu) { /* pacibsp */
+            // Some kernels open functions with pacibsp alone, others with
+            // bti c followed by pacibsp. Branch targets name the first
+            // word either way, so step back over a preceding bti c.
+            if (offset >= 4 &&
+                KRWCodeWord(code, offset - 4) == 0xd503245fu) {
+                offset -= 4;
+            }
             *start = offset;
             return true;
         }
@@ -717,7 +729,11 @@ static bool KRWValidANEGeometry(const KRWKernelLayout *layout)
         (link & 7u) == 0 && layout->readSinkLowPlane == 237 &&
         layout->readSinkHighPlane == 238 &&
         layout->writeLowPlane == 93 && layout->writeHighPlane == 94;
-    return legacy || redirect;
+    const bool hybrid = link >= 0x2600 && link <= 0x2738 &&
+        (link & 7u) == 0 && layout->readSinkLowPlane == 235 &&
+        layout->readSinkHighPlane == 236 &&
+        layout->writeLowPlane == 93 && layout->writeHighPlane == 94;
+    return legacy || redirect || hybrid;
 }
 
 // The exact ANE driver supplies every input. A unique PlanarMap helper leads
@@ -791,8 +807,11 @@ static int KRWFindANEGeometry(const KRWReader *reader,
     size_t helperCall = 0;
     for (size_t offset = immediateCaller;
          offset + 4 <= length; offset += 4) {
+        const uint32_t word = KRWCodeWord(code, offset);
         if (offset != immediateCaller &&
-            KRWCodeWord(code, offset) == 0xd503245fu) break;
+            (word == 0xd503245fu ||
+             (word == 0xd503237fu && offset >= 4 &&
+              KRWCodeWord(code, offset - 4) != 0xd503245fu))) break;
         uint64_t target = 0;
         if (KRWBranchTarget(text->vmaddr + offset,
                             KRWCodeWord(code, offset), &target) &&
@@ -1097,6 +1116,124 @@ static int KRWFindRemoteCallTRO(const KRWReader *reader,
     return 0;
 }
 
+// Compact variant: thread_set_exception_ports inlines the thread lock with
+// the current thread in X21, reaches the contended lock call at +0x5c without
+// the second ctid/mutex check, and indexes the exception-action array with a
+// shifted add (entry = actions + type << 5) after loading
+// thread_ro->exc_actions. Require the complete relationship and exactly one
+// match, same as the primary pattern.
+static int KRWFindRemoteCallTROCompact(const KRWReader *reader,
+                                       const KRWSegment *text,
+                                       KRWKernelLayout *layout)
+{
+    if (!KRWRange(reader, text->fileoff, text->filesize)) return -1;
+    const uint8_t *code = reader->bytes + text->fileoff;
+    const size_t length = (size_t)text->filesize;
+    size_t matches = 0;
+    uint64_t selectedReturn = 0;
+    int32_t selectedSpill = 0;
+    uint32_t selectedMutex = 0;
+    uint32_t selectedCtid = 0;
+    uint32_t selectedIPCActive = 0;
+    uint32_t selectedActionSize = 0;
+    for (size_t offset = 0; offset + 0x120 <= length; offset += 4) {
+        uint32_t destination = 0, source = 0, ctid = 0;
+        uint32_t mutex = 0, astByte = 0, lockBase = 0;
+        if (!KRWDecodeLDRW(KRWCodeWord(code, offset),
+                           &destination, &source, &ctid) ||
+            destination != 9 || (source != 19 && source != 21)) continue;
+        const uint32_t current = source;
+        if (!KRWDecodeAddX(KRWCodeWord(code, offset + 4),
+                           &destination, &source, &mutex) ||
+            destination != 10 || source != 20) continue;
+        uint32_t byteInstruction = KRWCodeWord(code, offset + 0x14);
+        if (KRWCodeWord(code, offset + 8) != 0xc8e87d49u ||
+            KRWCodeWord(code, offset + 12) != 0xf100011fu ||
+            (KRWCodeWord(code, offset + 16) & 0xff00001fu) != 0x54000001u ||
+            (byteInstruction & 0xffc00000u) != 0x39400000u ||
+            (byteInstruction & 0x1fu) != 8 ||
+            ((byteInstruction >> 5) & 0x1fu) != 20) continue;
+        astByte = ((byteInstruction >> 10) & 0xfffu);
+        if (!KRWDecodeAddX(KRWCodeWord(code, offset + 0x50),
+                           &destination, &source, &lockBase) ||
+            destination != 0 || source != 20 ||
+            KRWCodeWord(code, offset + 0x54) !=
+                (0xaa0003e1u | (current << 16)) ||
+            KRWCodeWord(code, offset + 0x58) != 0x52800002u ||
+            lockBase < 8 || mutex != lockBase + 8 ||
+            astByte + 5 != lockBase ||
+            ctid <= lockBase || ctid - lockBase < 0xa0 ||
+            ctid - lockBase > 0xd0 || ((ctid - lockBase) & 7u)) continue;
+
+        uint64_t callee = 0;
+        if (!KRWBranchTarget(text->vmaddr + offset + 0x5c,
+                             KRWCodeWord(code, offset + 0x5c),
+                             &callee) || callee < text->vmaddr ||
+            callee - text->vmaddr + 0x40 > length) continue;
+        size_t calleeOffset = (size_t)(callee - text->vmaddr);
+        uint32_t frameSize = 0;
+        bool preindexed = false;
+        int32_t pairOffset = 0;
+        uint32_t first = 0, second = 0;
+        if (!KRWDecodeSubSP(KRWCodeWord(code, calleeOffset + 4),
+                            &frameSize) || frameSize == 0 ||
+            !KRWDecodeSTPX(KRWCodeWord(code, calleeOffset + 8),
+                           &preindexed, &pairOffset, &first, &second) ||
+            preindexed || first != 28 || second != 27 || pairOffset < 0) {
+            continue;
+        }
+        uint32_t fpOffset = UINT32_MAX;
+        for (size_t delta = 12; delta < 0x40; delta += 4) {
+            uint32_t immediate = 0;
+            if (KRWDecodeAddX(KRWCodeWord(code, calleeOffset + delta),
+                              &destination, &source, &immediate) &&
+                destination == 29 && source == 31) {
+                fpOffset = immediate;
+                break;
+            }
+        }
+        int64_t spill = (int64_t)pairOffset + 8 - fpOffset;
+        if (fpOffset == UINT32_MAX || fpOffset > frameSize ||
+            spill < -0x100 || spill > 0 || (spill & 7)) continue;
+
+        // The action loop loads thread_ro->exc_actions (offset 0x30) and
+        // forms each entry with a shifted add indexed by the exception
+        // type. The shift is log2 of the entry size in bytes.
+        size_t actionSizeMatches = 0;
+        uint32_t actionSize = 0;
+        for (size_t delta = 0x80; delta + 8 <= 0x120; delta += 4) {
+            uint32_t load = KRWCodeWord(code, offset + delta);
+            uint32_t entry = KRWCodeWord(code, offset + delta + 4);
+            if ((load & 0xffc0001fu) != 0xf9400008u ||
+                ((load >> 10) & 0xfffu) * 8 != 0x30) continue;
+            if ((entry & 0xff200000u) != 0x8b000000u ||
+                ((entry >> 5) & 0x1fu) != 8 ||
+                ((entry >> 16) & 0x1fu) != current) continue;
+            uint32_t shift = (entry >> 10) & 0x3fu;
+            if (shift < 3 || shift > 6) continue;
+            ++actionSizeMatches;
+            actionSize = 1u << shift;
+        }
+        if (actionSizeMatches != 1) continue;
+        ++matches;
+        selectedReturn = text->vmaddr + offset + 0x60;
+        selectedSpill = (int32_t)spill;
+        selectedMutex = mutex;
+        selectedCtid = ctid;
+        selectedIPCActive = astByte;
+        selectedActionSize = actionSize;
+    }
+    if (matches != 1) return -1;
+    layout->remoteCallTROLockReturn = selectedReturn;
+    layout->remoteCallTROSpillFromFP = (uint32_t)selectedSpill;
+    layout->remoteCallThreadMutexOffset = selectedMutex;
+    layout->remoteCallThreadCtidOffset = selectedCtid;
+    layout->remoteCallThreadIPCActiveOffset = selectedIPCActive;
+    layout->remoteCallThreadASTOffset = selectedIPCActive + 1;
+    layout->remoteCallExceptionActionSize = selectedActionSize;
+    return 0;
+}
+
 typedef struct {
     uint32_t value;
     uint32_t mask;
@@ -1121,34 +1258,53 @@ static int KRWFindAperture(const KRWReader *reader,
     };
     const uint8_t *code = reader->bytes + text->fileoff;
     size_t length = (size_t)text->filesize;
-    size_t patternSize = sizeof(pattern) / sizeof(pattern[0]);
+    // Some kernels change the tail of this function after the two ADRP
+    // loads that supply the result. Try the full signature first and fall
+    // back to its 12-word prefix only when the full form matches nowhere,
+    // so kernels with the known tail keep the stricter check. Either way
+    // the match must be unique. The first word may be pacibsp instead of
+    // the pattern's bti c.
+    const size_t patternSizes[] = {
+        sizeof(pattern) / sizeof(pattern[0]), 12,
+    };
     size_t matches = 0;
     KRWAperture candidate = {0};
-    for (size_t offset = 0;
-         offset + patternSize * 4 <= length; offset += 4) {
-        bool match = true;
-        for (size_t index = 0; index < patternSize; ++index) {
-            if ((KRWCodeWord(code, offset + index * 4) &
-                 pattern[index].mask) != pattern[index].value) {
-                match = false;
-                break;
+    for (size_t pass = 0;
+         pass < sizeof(patternSizes) / sizeof(patternSizes[0]); ++pass) {
+        const size_t patternSize = patternSizes[pass];
+        matches = 0;
+        candidate = (KRWAperture){0};
+        for (size_t offset = 0;
+             offset + patternSize * 4 <= length; offset += 4) {
+            bool match = true;
+            for (size_t index = 0; index < patternSize; ++index) {
+                if (index == 0 &&
+                    KRWCodeWord(code, offset) == 0xd503237fu) {
+                    continue;
+                }
+                if ((KRWCodeWord(code, offset + index * 4) &
+                     pattern[index].mask) != pattern[index].value) {
+                    match = false;
+                    break;
+                }
             }
+            if (!match) continue;
+            uint64_t pc = text->vmaddr + offset;
+            uint64_t count = 0;
+            uint64_t table = 0;
+            if (!KRWADRPLoad(pc + 5 * 4,
+                             KRWCodeWord(code, offset + 5 * 4),
+                             KRWCodeWord(code, offset + 6 * 4), &count) ||
+                !KRWADRPLoad(pc + 10 * 4,
+                             KRWCodeWord(code, offset + 10 * 4),
+                             KRWCodeWord(code, offset + 11 * 4), &table)) {
+                continue;
+            }
+            ++matches;
+            candidate.countPointer = count;
+            candidate.tablePointer = table;
         }
-        if (!match) continue;
-        uint64_t pc = text->vmaddr + offset;
-        uint64_t count = 0;
-        uint64_t table = 0;
-        if (!KRWADRPLoad(pc + 5 * 4,
-                         KRWCodeWord(code, offset + 5 * 4),
-                         KRWCodeWord(code, offset + 6 * 4), &count) ||
-            !KRWADRPLoad(pc + 10 * 4,
-                         KRWCodeWord(code, offset + 10 * 4),
-                         KRWCodeWord(code, offset + 11 * 4), &table)) {
-            continue;
-        }
-        ++matches;
-        candidate.countPointer = count;
-        candidate.tablePointer = table;
+        if (matches != 0) break;
     }
     if (matches != 1) {
         return KRWFail(reason, reasonSize,
@@ -1836,7 +1992,8 @@ int krw_kernel_layout_resolve(const void *bytes,
     // RemoteCall is a bundled consumer, not a core KRW dependency. Keep the
     // fields zero when a future kernel changes this code path so KRW can still
     // initialize and RemoteCall can fail before touching a target.
-    if (KRWFindRemoteCallTRO(&reader, kernelExec, layout) != 0 ||
+    if ((KRWFindRemoteCallTRO(&reader, kernelExec, layout) != 0 &&
+         KRWFindRemoteCallTROCompact(&reader, kernelExec, layout) != 0) ||
         KRWFindTaskExcGuard(&reader, kernelExec, layout) != 0) {
         layout->remoteCallTROLockReturn = 0;
         layout->remoteCallTROSpillFromFP = 0;

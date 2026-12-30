@@ -994,7 +994,8 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
                                                 value:_bulk.ackOriginalData
                                            loadResult:&ackRestoreMax
                                                 error:&restoreError];
-            if (ackRestored && _target.zeroMapCount == 2) {
+            if (ackRestored && (_target.zeroMapCount == 2 ||
+                _target.acceptsCompletedLoad)) {
                 // This cache cannot acknowledge its own pointer. Only H18's
                 // asynchronous carrier needs the measured visibility bound.
                 usleep(1200 * 1000);

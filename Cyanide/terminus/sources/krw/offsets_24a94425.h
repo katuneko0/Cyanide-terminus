@@ -405,6 +405,7 @@ typedef enum {
     KRWDuoRemoteCallTarget24A446Phone15,
     KRWDuoRemoteCallTarget24A446Phone14Pro,
     KRWDuoRemoteCallTarget24A446M1,
+    KRWDuoRemoteCallTarget24A5370hH18_3,
 } KRWDuoRemoteCallTarget;
 
 /* These run the A13 Legacy path (terminus_a13_legacy.m). From PR #163. */
@@ -540,6 +541,9 @@ static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
         } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,3") &&
                    KRWDuoOffsetsBuildEquals("24B156")) {
             target = KRWDuoRemoteCallTarget24B156H18_3;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,3") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A5370h")) {
+            target = KRWDuoRemoteCallTarget24A5370hH18_3;
         /* iPhone Air (iPhone18,4 / 24B156) — Fluidity PR #4 by the author of
          * Terminus PR #38; its own kernelcache. */
         } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,4") &&
@@ -2960,6 +2964,35 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
         if (TerminusResolvedThreadROTaskOffset) {
             offsets.thread_ro_task = TerminusResolvedThreadROTaskOffset;
         }
+        return &offsets;
+    }
+    /* Modelled on KRWDuoRemoteCallTarget24A446H18 with the exact
+     * socket_pid_hash_descriptor from the device profile JSON; allproc and
+     * platform_task_policy stay 0 until derived from the kernelcache. Fields
+     * proved by the live resolver are overwritten by rc_layout.m. */
+    if (target == KRWDuoRemoteCallTarget24A5370hH18_3) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            offsets.allproc = 0;
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b8020e8);
+            offsets.platform_task_policy = 0;
+            offsets.thread_control_port = 0x458;
+            offsets.thread_t_tro = 0x420;
+            offsets.thread_task_threads = 0x410;
+            offsets.thread_mutex_lck_mtx_data = 0x448;
+            offsets.thread_ctid = 0x4f8;
+            offsets.thread_ipc_active = 0x43b;
+            offsets.thread_ast = 0x43c;
+            offsets.thread_size = 0x5e0;
+            offsets.thread_zone_element_size = 0x7e0;
+            offsets.thread_mach_exc_os_reason = 0x3c0;
+            offsets.thread_mach_exc_type = 0x3c4;
+            offsets.thread_mach_exc_code = 0x3c8;
+            offsets.thread_mach_exc_subcode = 0x3d0;
+            offsets.exception_action_size = 0x20;
+        });
         return &offsets;
     }
     return NULL;
