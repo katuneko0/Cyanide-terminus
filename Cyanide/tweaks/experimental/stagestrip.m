@@ -210,6 +210,7 @@ static int  stagestrip_poll_picker_command(void);
 static bool stagestrip_apply_picker_selection(const char *top, const char *bottom);
 static bool stagestrip_bid_short_name(const char *bid, char *out, size_t outLen);
 static void stagestrip_set_frame_fast(uint64_t obj, StripRect rect);
+static bool stagestrip_get_frame_thread(uint64_t obj, StripRect *out);
 
 static bool stagestrip_read_notify_state(const char *name, int *token, uint64_t *stateOut)
 {
@@ -741,6 +742,22 @@ static bool stagestrip_view_is_hidden(uint64_t obj)
 {
     if (!r_is_objc_ptr(obj) || !r_responds(obj, "isHidden")) return false;
     return (r_msg2_main(obj, "isHidden", 0, 0, 0, 0) & 0xff) != 0;
+}
+
+static bool stagestrip_get_double_thread(uint64_t obj, const char *sel, double *out)
+{
+    if (!r_is_objc_ptr(obj) || !sel || !out) return false;
+    *out = NAN;
+    return r_msg2_main_struct_ret(obj, sel, out, sizeof(*out),
+                                  NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+}
+
+static bool stagestrip_get_transform_thread(uint64_t obj, CGAffineTransform *out)
+{
+    if (!r_is_objc_ptr(obj) || !out) return false;
+    memset(out, 0, sizeof(*out));
+    return r_msg2_main_struct_ret(obj, "transform", out, sizeof(*out),
+                                  NULL, 0, NULL, 0, NULL, 0, NULL, 0);
 }
 
 static void stagestrip_animation_begin(double duration)
@@ -2932,30 +2949,147 @@ static void stagestrip_hide_transition_shield_after(double delay)
 static void stagestrip_show_picker_overlay_animated(void)
 {
     uint64_t overlay = gStripPickerOverlayWin;
-    if (!r_is_objc_ptr(overlay)) return;
+    if (!r_is_objc_ptr(overlay)) {
+        printf("[STAGE] picker: show skipped (overlay=0x%llx)\n", overlay);
+        return;
+    }
     uint64_t panel = gStripPickerPanel;
     bool wasHidden = stagestrip_view_is_hidden(overlay);
+    double ovAlphaBefore = NAN, panelAlphaBefore = NAN;
+    bool panelHiddenBefore = false, havePanelXfBefore = false;
+    StripRect ovFrame = {0}, panelFrameBefore = {0};
+    CGAffineTransform panelXfBefore = {0};
+    stagestrip_get_double_thread(overlay, "alpha", &ovAlphaBefore);
+    stagestrip_get_frame_thread(overlay, &ovFrame);
+    if (r_is_objc_ptr(panel)) {
+        panelHiddenBefore = stagestrip_view_is_hidden(panel);
+        stagestrip_get_double_thread(panel, "alpha", &panelAlphaBefore);
+        stagestrip_get_frame_thread(panel, &panelFrameBefore);
+        havePanelXfBefore = stagestrip_get_transform_thread(panel, &panelXfBefore);
+    }
+    printf("[STAGE] picker: show enter overlay=0x%llx hidden=%d alpha=%.2f frame=(%.0f,%.0f %.0fx%.0f) "
+           "panel=0x%llx hidden=%d alpha=%.2f frame=(%.0f,%.0f %.0fx%.0f) "
+           "xf=(%.2f,%.2f,%.2f,%.2f,%.1f,%.1f ok=%d)\n",
+           overlay, wasHidden ? 1 : 0, ovAlphaBefore,
+           ovFrame.x, ovFrame.y, ovFrame.width, ovFrame.height,
+           panel, panelHiddenBefore ? 1 : 0, panelAlphaBefore,
+           panelFrameBefore.x, panelFrameBefore.y,
+           panelFrameBefore.width, panelFrameBefore.height,
+           panelXfBefore.a, panelXfBefore.b, panelXfBefore.c,
+           panelXfBefore.d, panelXfBefore.tx, panelXfBefore.ty,
+           havePanelXfBefore ? 1 : 0);
 
+    // Apply the visible state synchronously instead of pre-hiding the panel
+    // behind a multi-turn UIView beginAnimations:/commitAnimations block.
+    // On iOS 27 beta 2 that deprecated transaction across separate main-thread
+    // hops can leave the panel stuck invisible under the dim overlay.
     if (r_responds(overlay, "setUserInteractionEnabled:"))
         r_msg2_main(overlay, "setUserInteractionEnabled:", 1, 0, 0, 0);
-    if (wasHidden) {
-        stagestrip_send_double(overlay, "setAlpha:", 0.0);
-        if (r_is_objc_ptr(panel)) {
-            stagestrip_send_double(panel, "setAlpha:", 0.0);
-            stagestrip_set_transform_thread(panel, CGAffineTransformMakeTranslation(0.0, 42.0));
+    stagestrip_send_double(overlay, "setAlpha:", 1.0);
+    bool ovAlphaOK = r_last_main_ok();
+
+    bool panelAlphaOK = false, panelXfReset = false, panelXfOK = true, panelFrameFixed = false;
+    uint64_t panelSuper = 0;
+    if (r_is_objc_ptr(panel)) {
+        if (r_responds(panel, "setUserInteractionEnabled:"))
+            r_msg2_main(panel, "setUserInteractionEnabled:", 1, 0, 0, 0);
+        if (r_responds(panel, "setHidden:"))
+            r_msg2_main(panel, "setHidden:", 0, 0, 0, 0);
+        stagestrip_send_double(panel, "setAlpha:", 1.0);
+        panelAlphaOK = r_last_main_ok();
+
+        bool isIdentity = havePanelXfBefore &&
+            panelXfBefore.a == 1.0 && panelXfBefore.b == 0.0 &&
+            panelXfBefore.c == 0.0 && panelXfBefore.d == 1.0 &&
+            panelXfBefore.tx == 0.0 && panelXfBefore.ty == 0.0;
+        if (!isIdentity) {
+            stagestrip_set_transform_thread(panel, CGAffineTransformIdentity);
+            panelXfReset = true;
+            panelXfOK = r_last_main_ok();
         }
+
+        if (r_responds(panel, "superview"))
+            panelSuper = r_msg2_main(panel, "superview", 0, 0, 0, 0);
+        if (!r_is_objc_ptr(panelSuper) || panelSuper != overlay) {
+            r_msg2_main(overlay, "addSubview:", panel, 0, 0, 0);
+            panelSuper = r_responds(panel, "superview")
+                ? r_msg2_main(panel, "superview", 0, 0, 0, 0) : 0;
+        }
+
+        double sw = isfinite(ovFrame.width) && ovFrame.width >= 200.0
+            ? ovFrame.width : UIScreen.mainScreen.bounds.size.width;
+        double sh = isfinite(ovFrame.height) && ovFrame.height >= 200.0
+            ? ovFrame.height : UIScreen.mainScreen.bounds.size.height;
+        if (!isfinite(sw) || sw < 200.0) sw = 390.0;
+        if (!isfinite(sh) || sh < 200.0) sh = 844.0;
+        if (panelFrameBefore.width < 100.0 || panelFrameBefore.height < 100.0 ||
+            !isfinite(panelFrameBefore.x) || !isfinite(panelFrameBefore.y) ||
+            panelFrameBefore.x >= sw || panelFrameBefore.y >= sh ||
+            panelFrameBefore.x + panelFrameBefore.width <= 0.0 ||
+            panelFrameBefore.y + panelFrameBefore.height <= 0.0) {
+            double panelW = sw - 24.0;
+            if (panelW > 460.0) panelW = 460.0;
+            double panelH = sh * 0.62;
+            if (panelH < 460.0) panelH = 460.0;
+            if (panelH > sh - 96.0) panelH = sh - 96.0;
+            double panelX = (sw - panelW) / 2.0;
+            double panelY = sh - panelH - 24.0;
+            if (panelY < 48.0) panelY = 48.0;
+            stagestrip_set_frame_fast(panel, (StripRect){ panelX, panelY, panelW, panelH });
+            panelFrameFixed = true;
+        }
+        if (r_responds(overlay, "bringSubviewToFront:"))
+            r_msg2_main(overlay, "bringSubviewToFront:", panel, 0, 0, 0);
+        if (r_responds(panel, "setNeedsLayout"))
+            r_msg2_main(panel, "setNeedsLayout", 0, 0, 0, 0);
+        if (r_responds(panel, "layoutIfNeeded"))
+            r_msg2_main(panel, "layoutIfNeeded", 0, 0, 0, 0);
     }
     r_msg2_main(overlay, "setHidden:", 0, 0, 0, 0);
+    if (r_responds(overlay, "setNeedsLayout"))
+        r_msg2_main(overlay, "setNeedsLayout", 0, 0, 0, 0);
+    if (r_responds(overlay, "layoutIfNeeded"))
+        r_msg2_main(overlay, "layoutIfNeeded", 0, 0, 0, 0);
 
-    stagestrip_animation_begin(0.22);
-    stagestrip_send_double(overlay, "setAlpha:", 1.0);
-    if (r_is_objc_ptr(panel)) {
-        stagestrip_send_double(panel, "setAlpha:", 1.0);
-        stagestrip_set_transform_thread(panel, CGAffineTransformIdentity);
+    bool ovHiddenAfter = stagestrip_view_is_hidden(overlay);
+    double ovAlphaAfter = NAN, panelAlphaAfter = NAN;
+    bool panelHiddenAfter = false, havePanelXfAfter = false;
+    StripRect panelFrameAfter = {0};
+    CGAffineTransform panelXfAfter = {0};
+    uint64_t ovSubsCount = 0, panelSubsCount = 0;
+    stagestrip_get_double_thread(overlay, "alpha", &ovAlphaAfter);
+    if (r_responds(overlay, "subviews")) {
+        uint64_t subs = r_msg2_main(overlay, "subviews", 0, 0, 0, 0);
+        if (r_is_objc_ptr(subs)) ovSubsCount = r_msg2_main(subs, "count", 0, 0, 0, 0);
     }
-    stagestrip_animation_commit();
-    printf("[STAGE] picker: shown animated overlay=0x%llx panel=0x%llx\n",
-           overlay, panel);
+    if (r_is_objc_ptr(panel)) {
+        panelHiddenAfter = stagestrip_view_is_hidden(panel);
+        stagestrip_get_double_thread(panel, "alpha", &panelAlphaAfter);
+        stagestrip_get_frame_thread(panel, &panelFrameAfter);
+        havePanelXfAfter = stagestrip_get_transform_thread(panel, &panelXfAfter);
+        if (r_responds(panel, "subviews")) {
+            uint64_t subs = r_msg2_main(panel, "subviews", 0, 0, 0, 0);
+            if (r_is_objc_ptr(subs)) panelSubsCount = r_msg2_main(subs, "count", 0, 0, 0, 0);
+        }
+    }
+    uint64_t shield = gStripTransitionShieldWin;
+    bool shieldHidden = r_is_objc_ptr(shield) ? stagestrip_view_is_hidden(shield) : true;
+    double shieldAlpha = NAN;
+    if (r_is_objc_ptr(shield)) stagestrip_get_double_thread(shield, "alpha", &shieldAlpha);
+    printf("[STAGE] picker: shown sync overlay=0x%llx hidden=%d alpha=%.2f(ok=%d) subs=%llu "
+           "panel=0x%llx super=0x%llx hidden=%d alpha=%.2f(ok=%d) subs=%llu "
+           "frame=(%.0f,%.0f %.0fx%.0f fixed=%d) xf=(%.2f,%.2f,%.2f,%.2f,%.1f,%.1f reset=%d ok=%d rd=%d) "
+           "shield=0x%llx(hidden=%d alpha=%.2f)\n",
+           overlay, ovHiddenAfter ? 1 : 0, ovAlphaAfter, ovAlphaOK ? 1 : 0,
+           (unsigned long long)ovSubsCount,
+           panel, panelSuper, panelHiddenAfter ? 1 : 0, panelAlphaAfter,
+           panelAlphaOK ? 1 : 0, (unsigned long long)panelSubsCount,
+           panelFrameAfter.x, panelFrameAfter.y,
+           panelFrameAfter.width, panelFrameAfter.height, panelFrameFixed ? 1 : 0,
+           panelXfAfter.a, panelXfAfter.b, panelXfAfter.c,
+           panelXfAfter.d, panelXfAfter.tx, panelXfAfter.ty,
+           panelXfReset ? 1 : 0, panelXfOK ? 1 : 0, havePanelXfAfter ? 1 : 0,
+           shield, shieldHidden ? 1 : 0, shieldAlpha);
 }
 
 static void stagestrip_hide_picker_overlay_animated(void)
@@ -4269,6 +4403,7 @@ static uint64_t stagestrip_install_picker_overlay(uint64_t app,
         return 0;
     }
     stagestrip_set_frame_fast(panel, (StripRect){ panelX, panelY, panelW, panelH });
+    bool panelFrameOK = r_last_main_ok();
     r_msg2_main(panel, "setUserInteractionEnabled:", 1, 0, 0, 0);
     r_msg2_main(panel, "setClipsToBounds:", 1, 0, 0, 0);
     stagestrip_set_background_white(panel, 0.07, 0.96);
@@ -4287,7 +4422,11 @@ static uint64_t stagestrip_install_picker_overlay(uint64_t app,
     }
     r_msg2_main(panel, "setTag:", 0, 0, 0, 0);
     r_msg2_main(overlayWin, "addSubview:", panel, 0, 0, 0);
+    bool panelAddOK = r_last_main_ok();
     gStripPickerPanel = panel;
+    printf("[STAGE] picker: panel init=0x%llx frame=(%.0f,%.0f %.0fx%.0f ok=%d) addOK=%d\n",
+           panel, panelX, panelY, panelW, panelH,
+           panelFrameOK ? 1 : 0, panelAddOK ? 1 : 0);
 
     // --- Title row. Title on the left, gear + close on the right.
     uint64_t title = stagestrip_make_text_label("Dynamic Stage Lite", 14.0, 12.0, panelW - 96.0, 28.0);
