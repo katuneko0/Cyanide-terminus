@@ -1025,21 +1025,94 @@ static bool stagestrip_bid_is_self(const char *bid)
     return bid && strcmp(bid, "com.zeroxjf.ios-cyanide1") == 0;
 }
 
+// Log an object's class name (diagnostics for renamed private classes).
+static void stagestrip_log_class_name(const char *what, uint64_t obj)
+{
+    if (!r_is_objc_ptr(obj)) {
+        printf("[STAGE] mgr: %s nil\n", what);
+        return;
+    }
+    uint64_t cls = r_dlsym_call(R_TIMEOUT, "object_getClass",
+                                obj, 0, 0, 0, 0, 0, 0, 0);
+    uint64_t namePtr = cls
+        ? r_dlsym_call(R_TIMEOUT, "class_getName", cls, 0, 0, 0, 0, 0, 0, 0)
+        : 0;
+    char name[128] = {0};
+    if (namePtr) stagestrip_read_remote_cstr(namePtr, name, sizeof(name));
+    printf("[STAGE] mgr: %s class=%s obj=0x%llx allScenes=%d existingHandle=%d\n",
+           what, name[0] ? name : "?", obj,
+           r_responds(obj, "allScenes") ? 1 : 0,
+           r_responds(obj, "existingSceneHandleForScene:") ? 1 : 0);
+}
+
+// One-shot probe when SBSceneManagerCoordinator does not resolve (iOS 27.0
+// beta 2): try likely renamed classes and identify the objects we can reach,
+// so one device run names the replacement.
+static void stagestrip_probe_scene_classes_once(void)
+{
+    static bool probed = false;
+    if (probed) return;
+    probed = true;
+
+    static const char *const candidates[] = {
+        "SBSceneManager", "SBMainSceneManager", "SBDisplaySceneManager",
+        "SBSceneCoordinator", "SBWindowSceneManager",
+        "SBApplicationSceneManager", "FBSceneManager",
+        "SBSceneManagerCoordinator", NULL,
+    };
+    for (int i = 0; candidates[i]; i++) {
+        uint64_t cls = r_class(candidates[i]);
+        printf("[STAGE] mgr: probe class %s -> 0x%llx\n", candidates[i], cls);
+        if (r_is_objc_ptr(cls) &&
+            r_responds(cls, "mainDisplaySceneManager")) {
+            uint64_t mgr = r_msg2_main(cls, "mainDisplaySceneManager",
+                                       0, 0, 0, 0);
+            stagestrip_log_class_name("candidate mainDisplaySceneManager", mgr);
+        }
+    }
+
+    uint64_t appCls = r_class("UIApplication");
+    uint64_t app = r_is_objc_ptr(appCls)
+        ? r_msg2_main(appCls, "sharedApplication", 0, 0, 0, 0) : 0;
+    if (r_is_objc_ptr(app) && r_responds(app, "windowSceneManager")) {
+        uint64_t wsm = r_msg2_main(app, "windowSceneManager", 0, 0, 0, 0);
+        stagestrip_log_class_name("windowSceneManager", wsm);
+    } else {
+        printf("[STAGE] mgr: UIApplication windowSceneManager unavailable\n");
+    }
+
+    uint64_t wsCls = r_class("SBMainWorkspace");
+    uint64_t ws = r_is_objc_ptr(wsCls) && r_responds(wsCls, "sharedInstance")
+        ? r_msg2_main(wsCls, "sharedInstance", 0, 0, 0, 0) : 0;
+    stagestrip_log_class_name("SBMainWorkspace sharedInstance", ws);
+}
+
 // Get the main display SBSceneManager via SBSceneManagerCoordinator. Used to
 // resolve a persistence identifier into a live SBApplicationSceneHandle.
+// On builds where the coordinator class is gone, fall back to
+// UIApplication's windowSceneManager when it speaks the same protocol.
 static uint64_t stagestrip_main_scene_manager(void)
 {
     uint64_t cls = r_class("SBSceneManagerCoordinator");
-    if (!r_is_objc_ptr(cls)) {
-        printf("[STAGE] mgr: SBSceneManagerCoordinator class missing\n");
-        return 0;
-    }
-    uint64_t mgr = r_msg2_main(cls, "mainDisplaySceneManager", 0, 0, 0, 0);
-    if (!r_is_objc_ptr(mgr)) {
+    if (r_is_objc_ptr(cls)) {
+        uint64_t mgr = r_msg2_main(cls, "mainDisplaySceneManager", 0, 0, 0, 0);
+        if (r_is_objc_ptr(mgr)) return mgr;
         printf("[STAGE] mgr: mainDisplaySceneManager nil\n");
-        return 0;
+    } else {
+        printf("[STAGE] mgr: SBSceneManagerCoordinator class missing\n");
+        stagestrip_probe_scene_classes_once();
     }
-    return mgr;
+
+    uint64_t appCls = r_class("UIApplication");
+    uint64_t app = r_is_objc_ptr(appCls)
+        ? r_msg2_main(appCls, "sharedApplication", 0, 0, 0, 0) : 0;
+    uint64_t wsm = r_is_objc_ptr(app) && r_responds(app, "windowSceneManager")
+        ? r_msg2_main(app, "windowSceneManager", 0, 0, 0, 0) : 0;
+    if (r_is_objc_ptr(wsm) && r_responds(wsm, "allScenes") &&
+        r_responds(wsm, "existingSceneHandleForScene:")) {
+        return wsm;
+    }
+    return 0;
 }
 
 // iOS 26 SpringBoard has a first-party "always live rendering" path used by
@@ -1802,6 +1875,82 @@ static bool stagestrip_scene_id_bid_hint(const char *sceneID, char *out, size_t 
     return true;
 }
 
+// Fallback resolution without a scene manager: SBApplicationController ->
+// SBApplication for the bid -> its scene. The handle is probed from the
+// application object; when no handle accessor exists the pick is scene-only,
+// which the layer-host presenter and scene-settings/updater paths accept.
+static bool stagestrip_find_pick_via_application(const char *wantedBid,
+                                                 StripScenePick *out)
+{
+    uint64_t SBAC = r_class("SBApplicationController");
+    uint64_t inst = r_is_objc_ptr(SBAC) && r_responds(SBAC, "sharedInstance")
+        ? r_msg2_main(SBAC, "sharedInstance", 0, 0, 0, 0) : 0;
+    if (!r_is_objc_ptr(inst)) return false;
+
+    uint64_t sbApp = 0;
+    if (r_responds(inst, "applicationWithBundleIdentifier:")) {
+        uint64_t bidStr = r_cfstr(wantedBid);
+        if (bidStr)
+            sbApp = r_msg2_main(inst, "applicationWithBundleIdentifier:",
+                                bidStr, 0, 0, 0);
+    }
+    if (!r_is_objc_ptr(sbApp) && r_responds(inst, "runningApplications")) {
+        uint64_t apps = r_msg2_main(inst, "runningApplications", 0, 0, 0, 0);
+        uint64_t count = r_is_objc_ptr(apps)
+            ? r_msg2_main(apps, "count", 0, 0, 0, 0) : 0;
+        if (count > 256) count = 0;
+        for (uint64_t i = 0; i < count && !r_is_objc_ptr(sbApp); i++) {
+            uint64_t app = r_msg2_main(apps, "objectAtIndex:", i, 0, 0, 0);
+            if (!r_is_objc_ptr(app)) continue;
+            uint64_t bidObj = r_msg2_main(app, "bundleIdentifier", 0, 0, 0, 0);
+            uint64_t cstr = r_is_objc_ptr(bidObj)
+                ? r_msg2_main(bidObj, "UTF8String", 0, 0, 0, 0) : 0;
+            char buf[128] = {0};
+            if (cstr && stagestrip_read_remote_cstr(cstr, buf, sizeof(buf)) &&
+                strcmp(buf, wantedBid) == 0)
+                sbApp = app;
+        }
+    }
+    if (!r_is_objc_ptr(sbApp)) {
+        printf("[STAGE] picker: no SBApplication for bid=%s\n", wantedBid);
+        return false;
+    }
+
+    uint64_t scene = stagestrip_fetch_scene_for_app(sbApp);
+    if (!r_is_objc_ptr(scene)) {
+        printf("[STAGE] picker: SBApplication bid=%s app=0x%llx has no scene "
+               "(mainScene=%d scenes=%d)\n",
+               wantedBid, sbApp,
+               r_responds(sbApp, "mainScene") ? 1 : 0,
+               r_responds(sbApp, "scenes") ? 1 : 0);
+        return false;
+    }
+
+    uint64_t handle = 0;
+    static const char *const handleSels[] = {
+        "mainSceneHandle", "sceneHandle", "applicationSceneHandle",
+        "defaultSceneHandle", NULL,
+    };
+    for (int i = 0; handleSels[i] && !r_is_objc_ptr(handle); i++) {
+        if (!r_responds(sbApp, handleSels[i])) continue;
+        uint64_t h = r_msg2_main(sbApp, handleSels[i], 0, 0, 0, 0);
+        if (r_is_objc_ptr(h)) handle = h;
+    }
+    if (!r_is_objc_ptr(handle) && r_responds(sbApp, "sceneHandles")) {
+        uint64_t arr = r_msg2_main(sbApp, "sceneHandles", 0, 0, 0, 0);
+        if (r_is_objc_ptr(arr) &&
+            r_msg2_main(arr, "count", 0, 0, 0, 0) > 0)
+            handle = r_msg2_main(arr, "objectAtIndex:", 0, 0, 0, 0);
+    }
+
+    out->handle = r_is_objc_ptr(handle) ? handle : 0;
+    out->scene = scene;
+    strncpy(out->bid, wantedBid, sizeof(out->bid) - 1);
+    printf("[STAGE] picker: resolved via SBApplication bid=%s scene=0x%llx "
+           "handle=0x%llx\n", wantedBid, scene, out->handle);
+    return true;
+}
+
 static bool stagestrip_find_live_pick_for_bid(const char *wantedBid, StripScenePick *out)
 {
     if (!wantedBid || !*wantedBid || !out) return false;
@@ -1810,7 +1959,7 @@ static bool stagestrip_find_live_pick_for_bid(const char *wantedBid, StripSceneP
     uint64_t mgr = stagestrip_main_scene_manager();
     if (!r_is_objc_ptr(mgr) || !r_responds(mgr, "allScenes") ||
         !r_responds(mgr, "existingSceneHandleForScene:")) {
-        return false;
+        return stagestrip_find_pick_via_application(wantedBid, out);
     }
     uint64_t scenesSet = r_msg2_main(mgr, "allScenes", 0, 0, 0, 0);
     uint64_t arr = r_is_objc_ptr(scenesSet)
@@ -1850,7 +1999,7 @@ static bool stagestrip_find_live_pick_for_bid(const char *wantedBid, StripSceneP
         return true;
     }
 
-    return false;
+    return stagestrip_find_pick_via_application(wantedBid, out);
 }
 
 static bool stagestrip_get_pick_for_bid(const char *bid, StripScenePick *out)
