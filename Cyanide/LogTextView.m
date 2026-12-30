@@ -6,6 +6,8 @@
 //
 
 #import "LogTextView.h"
+#import "LogLine.h"
+#import "LogColors.h"
 #import <UIKit/UIKit.h>
 #import <unistd.h>
 #import <fcntl.h>
@@ -718,74 +720,48 @@ static NSString *log_snapshot_from(int fromLine, int *outTotal, int *outTrimGen)
 }
 
 // ---------------------------------------------------------------------------
-// Color map
+// Colors
 
-static UIColor *colorForLogLine(NSString *line) {
-    // ASCII banner (cyan bottle art)
-    if ([line containsString:@"╭"] || [line containsString:@"╰"] ||
-        [line containsString:@"│"] || [line containsString:@"├"] ||
-        [line containsString:@"C Y A N I D E"])
-        return [UIColor colorWithRed:0.00 green:0.90 blue:0.95 alpha:1.0]; // bright cyan
+static BOOL g_log_plain_text = NO;
 
-    // Strip timestamp prefix if present: "[HH:MM:SS.mmm] " -> check what follows
-    NSString *content = line;
-    if (line.length > 15 && [line characterAtIndex:0] == '[') {
-        NSRange closeBracket = [line rangeOfString:@"] "];
-        if (closeBracket.location != NSNotFound && closeBracket.location < 20) {
-            content = [line substringFromIndex:closeBracket.location + 2];
-        }
-    }
+UIColor *log_background_color(void) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:0.04 green:0.05 blue:0.07 alpha:1.0]
+            : [UIColor.systemGroupedBackgroundColor resolvedColorWithTraitCollection:traits];
+    }];
+}
 
-    // Slim-mode milestone labels
-    if ([content hasPrefix:@"[OK]"])          return [UIColor colorWithRed:0.38 green:0.90 blue:0.55 alpha:1.0]; // bright green
-    if ([content hasPrefix:@"[WARN]"])        return [UIColor colorWithRed:0.96 green:0.38 blue:0.32 alpha:1.0]; // red
-    if ([content hasPrefix:@"[FAIL]"])        return [UIColor colorWithRed:0.98 green:0.25 blue:0.50 alpha:1.0]; // pink-red
-    if ([content hasPrefix:@"[DONE]"])        return [UIColor colorWithRed:0.30 green:0.85 blue:0.95 alpha:1.0]; // cyan
-    if ([content hasPrefix:@"[RUN"])          return [UIColor colorWithRed:0.98 green:0.82 blue:0.30 alpha:1.0]; // gold ([RUN] and [RUN N/N])
-    if ([content hasPrefix:@"[PLAN]"])        return [UIColor colorWithRed:0.65 green:0.60 blue:0.95 alpha:1.0]; // indigo
-    if ([content hasPrefix:@"[BOOT]"])        return [UIColor colorWithRed:0.55 green:0.72 blue:0.92 alpha:1.0]; // cornflower
-    if ([content hasPrefix:@"[SESSION]"])     return [UIColor colorWithRed:0.38 green:0.68 blue:0.98 alpha:1.0]; // bright sky blue
-    if ([content hasPrefix:@"[CLEANUP]"])     return [UIColor colorWithRed:0.82 green:0.72 blue:0.56 alpha:1.0]; // warm tan
-    if ([content hasPrefix:@"[LOG]"])         return [UIColor colorWithRed:0.60 green:0.62 blue:0.68 alpha:1.0]; // muted gray
+UIColor *log_text_color(UIColor *dark) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark && !g_log_plain_text
+            ? dark : [UIColor.labelColor resolvedColorWithTraitCollection:traits];
+    }];
+}
 
-    // Verbose subsystem labels
-    if ([content hasPrefix:@"[SETTINGS]"])    return [UIColor colorWithRed:0.72 green:0.88 blue:1.00 alpha:1.0]; // ice blue (distinct from SESSION)
-    if ([content hasPrefix:@"[APP]"])         return [UIColor colorWithRed:0.90 green:0.82 blue:0.52 alpha:1.0]; // warm gold
-    if ([content hasPrefix:@"[INIT]"])        return [UIColor colorWithRed:0.60 green:0.40 blue:0.92 alpha:1.0]; // medium purple
-    if ([content hasPrefix:@"[AXONLITE]"])    return [UIColor colorWithRed:0.72 green:0.98 blue:0.28 alpha:1.0]; // chartreuse
-    if ([content hasPrefix:@"[THEMER]"])      return [UIColor colorWithRed:0.92 green:0.35 blue:0.85 alpha:1.0]; // fuchsia
-    if ([content hasPrefix:@"[STAGE]"])       return [UIColor colorWithRed:0.78 green:0.48 blue:0.98 alpha:1.0]; // electric violet (Dynamic Stage Lite)
-    if ([content hasPrefix:@"[TYPEBANNER]"])  return [UIColor colorWithRed:1.00 green:0.68 blue:0.48 alpha:1.0]; // warm peach
-    if ([content hasPrefix:@"[RSSI]"])        return [UIColor colorWithRed:0.18 green:0.58 blue:0.95 alpha:1.0]; // cobalt blue
-    if ([content hasPrefix:@"[KILLALL]"])     return [UIColor colorWithRed:0.88 green:0.18 blue:0.22 alpha:1.0]; // dark crimson
-    if ([content hasPrefix:@"[INSTALLER]"])   return [UIColor colorWithRed:0.22 green:0.78 blue:0.88 alpha:1.0]; // cerulean
-    if ([content hasPrefix:@"[UPDATE]"])      return [UIColor colorWithRed:0.28 green:0.88 blue:0.70 alpha:1.0]; // seafoam
-    if ([content hasPrefix:@"[NANO"])         return [UIColor colorWithRed:0.22 green:0.90 blue:0.82 alpha:1.0]; // turquoise ([NANO] and [NANO-PROBE])
-    if ([content hasPrefix:@"[RemoteCall]"])  return [UIColor colorWithRed:0.30 green:0.80 blue:1.00 alpha:1.0]; // vivid azure
-    if ([content hasPrefix:@"[SBX]"])         return [UIColor colorWithRed:0.95 green:0.52 blue:0.88 alpha:1.0]; // hot magenta-pink
-    if ([content hasPrefix:@"[kutils]"])      return [UIColor colorWithRed:0.90 green:0.50 blue:0.28 alpha:1.0]; // rust orange
-    if ([content hasPrefix:@"[SBC]"])         return [UIColor colorWithRed:0.80 green:0.58 blue:0.90 alpha:1.0]; // lavender
-    if ([content hasPrefix:@"[STATBAR]"])     return [UIColor colorWithRed:0.56 green:0.88 blue:0.64 alpha:1.0]; // mint
-    if ([content hasPrefix:@"[POWERCUFF]"])   return [UIColor colorWithRed:0.96 green:0.50 blue:0.50 alpha:1.0]; // coral
-    if ([content hasPrefix:@"[DST"])          return [UIColor colorWithRed:0.40 green:0.90 blue:0.88 alpha:1.0]; // teal ([DST] [DST:APPLIB] etc.)
-    if ([content hasPrefix:@"[OTA]"])         return [UIColor colorWithRed:1.00 green:0.88 blue:0.40 alpha:1.0]; // amber
-    if ([content hasPrefix:@"[ota]"])         return [UIColor colorWithRed:1.00 green:0.88 blue:0.40 alpha:1.0]; // amber (lowercase variant)
-    if ([content hasPrefix:@"[RESPRING]"])    return [UIColor colorWithRed:1.00 green:0.72 blue:0.30 alpha:1.0]; // orange
-    if ([content hasPrefix:@"[5ICON]"])       return [UIColor colorWithRed:0.98 green:0.95 blue:0.55 alpha:1.0]; // pale yellow
-    if ([content hasPrefix:@"[KRW]"])         return [UIColor colorWithRed:0.70 green:0.56 blue:1.00 alpha:1.0]; // violet (was pink — read as an error next to [WARN]/[FAIL])
-    if ([content hasPrefix:@"[PERSIST]"])     return [UIColor colorWithRed:0.70 green:0.75 blue:0.85 alpha:1.0]; // steel blue
-    if ([content hasPrefix:@"[HSSPACE]"])     return [UIColor colorWithRed:0.50 green:0.95 blue:0.42 alpha:1.0]; // spring green
-    if ([content hasPrefix:@"[DOCKSPACE]"])   return [UIColor colorWithRed:0.50 green:0.95 blue:0.42 alpha:1.0]; // spring green
-    if ([content hasPrefix:@"[HSSCALE]"])     return [UIColor colorWithRed:0.50 green:0.95 blue:0.42 alpha:1.0]; // spring green
-    if ([content hasPrefix:@"[DOCKSCALE]"])   return [UIColor colorWithRed:0.50 green:0.95 blue:0.42 alpha:1.0]; // spring green
-    if ([content hasPrefix:@"[LAYOUT26]"])    return [UIColor colorWithRed:0.50 green:0.95 blue:0.42 alpha:1.0]; // spring green
-    if ([content hasPrefix:@"[GRAVITY]"])     return [UIColor colorWithRed:0.60 green:0.80 blue:1.00 alpha:1.0]; // sky blue
-    // Exploit chain debug prefixes
-    if ([content hasPrefix:@"[+]"])          return [UIColor colorWithRed:0.45 green:0.82 blue:0.72 alpha:1.0]; // jade green
-    if ([content hasPrefix:@"[i]"])          return [UIColor colorWithRed:0.58 green:0.72 blue:0.92 alpha:1.0]; // soft periwinkle
-    if ([content hasPrefix:@"[-]"])          return [UIColor colorWithRed:0.92 green:0.45 blue:0.38 alpha:1.0]; // warm red
+static void log_set_plain_text(BOOL plain) {
+    g_log_plain_text = plain;
+}
 
-    return [UIColor colorWithWhite:0.86 alpha:1.0];
+UIColor *log_green_color(void) {
+    return log_text_color([UIColor colorWithRed:0.40 green:0.82 blue:0.50 alpha:1.0]);
+}
+
+// Green while all is well; the rest stands out by how much it matters.
+static UIColor *log_level_color(LogLineLevel level) {
+    static NSArray<UIColor *> *colors;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray *all = [NSMutableArray array];
+        all[LogLineInfo]    = log_green_color();
+        all[LogLineDetail]  = log_text_color([UIColor colorWithRed:0.36 green:0.58 blue:0.44 alpha:1.0]);
+        all[LogLineStep]    = log_text_color([UIColor colorWithRed:0.38 green:0.84 blue:0.95 alpha:1.0]);
+        all[LogLineOK]      = log_text_color([UIColor colorWithRed:0.62 green:1.00 blue:0.68 alpha:1.0]);
+        all[LogLineWarning] = log_text_color([UIColor colorWithRed:1.00 green:0.78 blue:0.30 alpha:1.0]);
+        all[LogLineError]   = log_text_color([UIColor colorWithRed:1.00 green:0.45 blue:0.40 alpha:1.0]);
+        colors = all;
+    });
+    return colors[level];
 }
 
 // ---------------------------------------------------------------------------
@@ -794,8 +770,11 @@ static UIColor *colorForLogLine(NSString *line) {
 @property (nonatomic, strong) CADisplayLink *displayLink;
 @property (nonatomic) int renderedLineCount;
 @property (nonatomic) int renderedTrimGen;
+// Keep showing the newest line. Only a scroll by the user switches it.
 @property (nonatomic) BOOL followTail;
-@property (nonatomic) BOOL pendingTailScroll;
+@property (nonatomic) BOOL showsFile;
+@property (nonatomic) CGFloat laidOutOffsetY;
+@property (nonatomic) CGFloat laidOutBottomY;
 @end
 
 @implementation LogTextView
@@ -825,9 +804,9 @@ static UIColor *colorForLogLine(NSString *line) {
 
 - (void)setup {
     self.editable   = NO;
-    self.font       = [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
-    self.backgroundColor = [UIColor colorWithRed:0.04 green:0.05 blue:0.07 alpha:1.0];
-    self.textColor  = [UIColor colorWithWhite:0.88 alpha:1.0];
+    self.font       = [UIFont monospacedSystemFontOfSize:11.0 weight:UIFontWeightRegular];
+    self.backgroundColor = log_background_color();
+    self.textColor  = log_green_color();
     self.textContainerInset = UIEdgeInsetsMake(14, 16, 24, 16);
     self.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
     _followTail = YES;
@@ -842,66 +821,80 @@ static UIColor *colorForLogLine(NSString *line) {
         _displayLink = nil;
         return;
     }
-    if (!_displayLink) {
-        _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
-        _displayLink.preferredFramesPerSecond = 60;
-        [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-        _followTail = YES;
-        [self refreshLogTextForced:YES];
-    }
+    if (_showsFile || _displayLink) return;
+    _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
+    _displayLink.preferredFramesPerSecond = 60;
+    [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    [self refreshLogTextForced:_followTail];
+}
+
+- (void)showFileText:(NSString *)text {
+    _showsFile = YES;
+    [_displayLink invalidate];
+    _displayLink = nil;
+    _followTail = NO;
+    self.attributedText = [self buildAttrStringForText:text];
+}
+
+- (void)setPlainText:(BOOL)plain {
+    log_set_plain_text(plain);
+    [self.layoutManager invalidateDisplayForCharacterRange:NSMakeRange(0, self.textStorage.length)];
 }
 
 - (void)tick {
     [self refreshLogTextForced:NO];
 }
 
+// [SETTINGS]  text, in two columns, and a long text goes on below itself. Only
+// a problem has a word for how bad it is: [SETTINGS]  [WARN] text.
+// Only here: the buffer and the files keep the lines as they were written.
 - (NSMutableAttributedString *)buildAttrStringForText:(NSString *)text {
-    UIFont *font = self.font ?: [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
-    UIFont *boldFont = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    UIFont *font = self.font;
+    UIFont *boldFont = [UIFont monospacedSystemFontOfSize:font.pointSize weight:UIFontWeightBold];
+    const int width = LOG_LINE_SOURCE_WIDTH;
+    CGFloat step = [@"0" sizeWithAttributes:@{ NSFontAttributeName: font }].width;
     NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
-    para.lineSpacing = 5.0;
-    para.paragraphSpacing = 1.0;
+    para.lineSpacing = 2.0;
+    para.paragraphSpacing = 3.0;
+    NSParagraphStyle *headingPara = [para copy];
+    para.headIndent = ceil((width + 3) * step);
+    para.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:para.headIndent options:@{}]];
 
     NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
     NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] init];
     for (NSUInteger i = 0; i < lines.count; i++) {
-        NSString *rawLine = lines[i];
         // skip the trailing empty element that follows the last \n
-        if (i + 1 == lines.count && rawLine.length == 0) break;
-
-        UIColor *color = colorForLogLine(rawLine); // use raw line for color matching
-
-        // Build display string: strip [HH:MM:SS.mmm] timestamp
-        NSString *display = rawLine;
-        if (display.length > 15 && [display characterAtIndex:0] == '[') {
-            NSRange tsClose = [display rangeOfString:@"] "];
-            if (tsClose.location != NSNotFound && tsClose.location < 20)
-                display = [display substringFromIndex:tsClose.location + 2];
+        if (i + 1 == lines.count && lines[i].length == 0) break;
+        LogLine line;
+        log_line_read(lines[i].UTF8String ?: "", &line);
+        NSString *rest = @(line.text) ?: @"";
+        NSString *start = @"";
+        const char *level = log_line_level_name(line.level);
+        if (line.source[0]) {
+            NSString *source = @(line.source) ?: @"";
+            if (source.length > width) source = [[source substringToIndex:width - 1] stringByAppendingString:@"…"];
+            start = [NSString stringWithFormat:@"[%@]\t", source];
+            // Written to line up with other text than the one here.
+            rest = [rest stringByReplacingOccurrencesOfString:@" {2,}" withString:@" "
+                                                      options:NSRegularExpressionSearch range:NSMakeRange(0, rest.length)];
+        } else if (!line.heading && rest.length) {
+            start = @"\t";
         }
-
-        // Strip brackets from [TAG] prefix — only for short identifiers (< 20 chars)
-        NSRange tagRange = NSMakeRange(NSNotFound, 0);
-        if (display.length > 2 && [display characterAtIndex:0] == '[') {
-            NSRange tagClose = [display rangeOfString:@"] "];
-            if (tagClose.location != NSNotFound && tagClose.location < 20) {
-                NSString *tag  = [display substringWithRange:NSMakeRange(1, tagClose.location - 1)];
-                NSString *rest = [display substringFromIndex:tagClose.location + 2];
-                display  = [NSString stringWithFormat:@"%@ %@", tag, rest];
-                tagRange = NSMakeRange(0, tag.length);
-            }
+        NSRange levelRange = NSMakeRange(start.length, 0);
+        if (level && !line.heading) {
+            NSString *word = [NSString stringWithFormat:@"[%s]", level];
+            levelRange.length = word.length;
+            start = [start stringByAppendingFormat:@"%@ ", word];
         }
-
-        NSString *lineText = [display stringByAppendingString:@"\n"];
-        NSMutableAttributedString *lineAttr = [[NSMutableAttributedString alloc]
-            initWithString:lineText
+        NSMutableAttributedString *shown = [[NSMutableAttributedString alloc]
+            initWithString:[NSString stringWithFormat:@"%@%@\n", start, rest]
                 attributes:@{
                     NSFontAttributeName:            font,
-                    NSForegroundColorAttributeName: color,
-                    NSParagraphStyleAttributeName:  para,
+                    NSForegroundColorAttributeName: log_level_color(line.level),
+                    NSParagraphStyleAttributeName:  line.heading ? headingPara : para,
                 }];
-        if (tagRange.location != NSNotFound && NSMaxRange(tagRange) <= lineText.length)
-            [lineAttr addAttribute:NSFontAttributeName value:boldFont range:tagRange];
-        [attr appendAttributedString:lineAttr];
+        if (levelRange.length) [shown addAttribute:NSFontAttributeName value:boldFont range:levelRange];
+        [attr appendAttributedString:shown];
     }
     return attr;
 }
@@ -912,23 +905,49 @@ static UIColor *colorForLogLine(NSString *line) {
     return MAX(minY, maxY);
 }
 
-- (BOOL)isCloseToBottom {
-    return self.contentOffset.y >= ([self bottomContentOffsetY] - 80.0);
+- (BOOL)isUserScrolling {
+    return self.tracking || self.dragging || self.decelerating;
 }
 
+// UITextView learns its height in steps, and each step puts the old offset back,
+// even one taken while the new offset is being set: lay out first, then check.
 - (void)scrollToBottomNow {
-    CGFloat y = [self bottomContentOffsetY];
-    if (fabs(self.contentOffset.y - y) > 0.5) {
-        [self setContentOffset:CGPointMake(0.0, y) animated:NO];
+    [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+    for (int i = 0; i < 4; i++) {
+        CGFloat y = [self bottomContentOffsetY];
+        if (fabs(self.contentOffset.y - y) <= 0.5) break;
+        [self setContentOffset:CGPointMake(self.contentOffset.x, y) animated:NO];
     }
 }
 
+// Scrolling lands here for every step, new lines or not. The position is
+// compared with where the bottom was, so lines arriving under a resting finger
+// don't count as scrolling away. A move while the bottom stayed put is the
+// user's too, such as a tap on the status bar.
 - (void)layoutSubviews {
     [super layoutSubviews];
-    if (_pendingTailScroll || (_followTail && !self.tracking && !self.dragging && !self.decelerating)) {
-        _pendingTailScroll = NO;
-        [self scrollToBottomNow];
+    BOOL userScrolling = [self isUserScrolling];
+    CGFloat bottom = [self bottomContentOffsetY];
+    BOOL moved = fabs(self.contentOffset.y - _laidOutOffsetY) > 0.5;
+    BOOL sameBottom = fabs(bottom - _laidOutBottomY) < 0.5;
+    if (moved && (userScrolling || sameBottom)) {
+        _followTail = self.contentOffset.y >= _laidOutBottomY - (userScrolling ? 20.0 : 1.0);
     }
+    if (_followTail && !userScrolling) [self scrollToBottomNow];
+    _laidOutOffsetY = self.contentOffset.y;
+    // Under a finger the bottom to compare with stays the one it was at.
+    if (!(_followTail && userScrolling)) _laidOutBottomY = bottom;
+}
+
+- (CGFloat)heightOfFirstLines:(int)count {
+    NSString *text = self.textStorage.string;
+    NSUInteger end = 0;
+    for (int i = 0; i < count && end < text.length; i++) {
+        end = NSMaxRange([text lineRangeForRange:NSMakeRange(end, 0)]);
+    }
+    if (end >= text.length) return CGFLOAT_MAX;
+    NSUInteger glyph = [self.layoutManager glyphIndexForCharacterAtIndex:end];
+    return CGRectGetMinY([self.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL]);
 }
 
 - (void)refreshLogTextForced:(BOOL)force {
@@ -939,7 +958,13 @@ static UIColor *colorForLogLine(NSString *line) {
 
     // Buffer was trimmed: old rendered content is stale — full rebuild.
     BOOL needsRebuild = (trimGen != _renderedTrimGen);
+    CGFloat readingY = 0.0;
     if (needsRebuild) {
+        if (!_followTail) {
+            int droppedLines = (trimGen - _renderedTrimGen) * (LOG_MAX_LINES - LOG_TRIM_TO);
+            readingY = MAX(self.contentOffset.y - [self heightOfFirstLines:droppedLines],
+                           -self.adjustedContentInset.top);
+        }
         _renderedLineCount = 0;
         _renderedTrimGen   = trimGen;
         newText = log_snapshot_from(0, &totalLines, &trimGen);
@@ -951,12 +976,6 @@ static UIColor *colorForLogLine(NSString *line) {
     if (newAttr.length == 0) return;
 
     BOOL wasEmpty = (_renderedLineCount == 0);
-    BOOL userScrolling = self.tracking || self.dragging || self.decelerating;
-    if (wasEmpty || (!userScrolling && [self isCloseToBottom])) {
-        _followTail = YES;
-    } else if (userScrolling && ![self isCloseToBottom]) {
-        _followTail = NO;
-    }
 
     [self.textStorage beginEditing];
     if (needsRebuild || wasEmpty) {
@@ -969,15 +988,20 @@ static UIColor *colorForLogLine(NSString *line) {
 
     _renderedLineCount = totalLines;
 
-    if (_followTail && !userScrolling) {
-        _pendingTailScroll = YES;
+    if (!_followTail && needsRebuild) {
+        // The oldest lines are gone: stay at the lines being read.
+        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+        _laidOutOffsetY = readingY;
+        self.contentOffset = CGPointMake(self.contentOffset.x, readingY);
+    }
+
+    if (_followTail && ![self isUserScrolling]) {
         [self setNeedsLayout];
         __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) s = weakSelf;
             if (!s) return;
-            if (s.followTail && !s.tracking && !s.dragging && !s.decelerating) {
-                s.pendingTailScroll = NO;
+            if (s.followTail && ![s isUserScrolling]) {
                 [s layoutIfNeeded];
                 [s scrollToBottomNow];
             }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lock Screen Duration saves one key and leaves the others alone, also where iOS blocks SpringBoard's file."""
+"""Lock Screen Timeout saves one key and leaves the others alone, also where iOS blocks SpringBoard's file."""
 import os, pathlib, plistlib, subprocess, tempfile
 CY = pathlib.Path(__file__).resolve().parents[2] / "Cyanide"
 MAIN = """

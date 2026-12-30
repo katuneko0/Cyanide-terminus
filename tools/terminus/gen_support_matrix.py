@@ -35,7 +35,8 @@ VERSION = {"24A435": "27.0 RC", "24A437": "27.0", "24A446": "27.0.1", "24B115": 
            "24B156": "27.2.1", "24B91034": "27.2.1"}
 CPU_FAMILY = {"A13": "0x1B588BB3", "A14": "0x1B588BB3", "A15": "0x1B588BB3",
               "A16": "0x1B588BB3", "A17 Pro": "0x1B588BB3", "A18": "0x1B588BB3",
-              "A18 Pro": "0x1B588BB3", "A19": "0x1B588BB3", "A19 Pro": "0x1B588BB3"}
+              "A18 Pro": "0x1B588BB3", "A19": "0x1B588BB3", "A19 Pro": "0x1B588BB3",
+              "M1": "0x1B588BB3", "M2": "0xDA33D83D", "M5": "0x1D5A87E8"}
 
 
 # Marketing name and chip for machines whose imported profiles carry neither.
@@ -59,7 +60,9 @@ MACHINE = {
     "iPhone19,3": ("iPhone 18 Pro Max (US)", "A20 Pro"), "iPhone19,7": ("iPhone 18 Pro Max", "A20 Pro"),
     "iPhone19,4": ("iPhone Duo", "A20 Pro"),
     "iPad13,17": ("iPad Air 5", "M1"),
+    "iPad14,5": ("iPad Pro 12.9-inch (6th generation)", "M2"),
     "iPad16,1": ("iPad mini (A17 Pro)", "A17 Pro"),
+    "iPad17,1": ("iPad Pro 11-inch (M5)", "M5"),
 }
 
 

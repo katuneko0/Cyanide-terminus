@@ -54,5 +54,7 @@ int sbcustomizer_swizzle_labels_shown(void);
 
 // Cheap current-page identity for the Hide Labels loop's change detection.
 uint64_t sbcustomizer_current_page_token(void);
+// The dock's SBIconListView, or 0.
+uint64_t sbcustomizer_dock_list_view(void);
 
 #endif

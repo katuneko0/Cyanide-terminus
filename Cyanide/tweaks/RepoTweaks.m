@@ -1527,6 +1527,29 @@ BOOL repotweaks_download_script_sync(NSString *repoURL,
     return ok;
 }
 
+bool repotweaks_has_active_timers(void) {
+    bool active = false;
+    pthread_mutex_lock(&g_repo_queue_lock);
+    if (!g_repo_shutting_down && g_repo_timers_registry) {
+        for (NSMutableDictionary<NSNumber *, id> *timers in g_repo_timers_registry.allValues) {
+            if (timers.count > 0) {
+                active = true;
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_repo_queue_lock);
+    return active;
+}
+
+void repotweaks_request_stop(void) {
+    pthread_mutex_lock(&g_repo_queue_lock);
+    g_repo_shutting_down = 1;
+    NSArray *sources = repotweaks_detach_timer_sources_locked(g_repo_timers_registry);
+    pthread_mutex_unlock(&g_repo_queue_lock);
+    repotweaks_cancel_timer_sources(sources);
+}
+
 bool repotweaks_stop_in_session(void) {
     repotweaks_set_shutting_down(YES);
     uint64_t stopGeneration = repotweaks_current_generation();

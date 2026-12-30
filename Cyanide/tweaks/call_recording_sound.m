@@ -2,6 +2,12 @@
 //  call_recording_sound.m
 //  Cyanide
 //
+//  The audio-matched silence, CAF zeroing, decoded read-back check and
+//  restore-only-if-silent guard follow Regitela by ichitaso
+//  (https://github.com/ichitaso/Regitela, GPL-3.0). Regitela credits AirBeep
+//  by LinkPass888 (GPL-3.0) and AirliftSilence by YiHoooong (MIT) for the
+//  call-tone idea, file list and read-back check.
+//
 
 #import "call_recording_sound.h"
 // Before file_protection.h: its inline helpers print, and only see the printf
@@ -12,9 +18,12 @@
 #import "../kexploit/vnode.h"
 #import "../utils/sandbox.h"
 
+#import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #import <errno.h>
 #import <fcntl.h>
+#import <math.h>
+#import <string.h>
 #import <sys/clonefile.h>
 #import <sys/stat.h>
 #import <unistd.h>
@@ -25,14 +34,18 @@ static NSString * const kCRBackupDirName = @"CallRecordingSoundBackups";
 
 typedef struct {
     __unsafe_unretained NSString *fileName;
-    __unsafe_unretained NSString *resourceBase;
-    __unsafe_unretained NSString *resourceExt;
+    bool optional;
 } CRSoundPayload;
 
 static const CRSoundPayload kCRPayloads[] = {
-    { @"StartDisclosureWithTone.m4a", @"StartDisclosureWithTone", @"m4a" },
-    { @"StopDisclosure.caf",          @"StopDisclosure",          @"caf" },
+    { @"StartDisclosureWithTone.m4a", false },
+    { @"StartDisclosure.caf",         true  },
+    { @"StopDisclosure.caf",          false },
 };
+
+// About two steps of 16-bit audio. AAC of digital silence decodes to exact
+// zeros, so a real tone is far above this.
+static const float kCRSilentPeakThreshold = 2.0f / 32768.0f;
 
 static bool cr_write_all(int fd, const uint8_t *bytes, NSUInteger length)
 {
@@ -87,31 +100,249 @@ static NSString *cr_target_path(NSString *fileName)
     return [kCRTargetDir stringByAppendingPathComponent:fileName];
 }
 
-static NSData *cr_payload_data(const CRSoundPayload *payload)
+static NSString *cr_file_extension(NSString *fileName)
 {
-    NSString *path = [[NSBundle mainBundle] pathForResource:payload->resourceBase
-                                                     ofType:payload->resourceExt];
-    if (!path.length) {
-        path = [[NSBundle mainBundle] pathForResource:payload->resourceBase
-                                               ofType:payload->resourceExt
-                                          inDirectory:@"tweaks"];
+    return fileName.pathExtension.lowercaseString;
+}
+
+static NSString *cr_tone_temp_path(NSString *fileExtension)
+{
+    NSString *name = [NSString stringWithFormat:@"calltone-%@.%@",
+                      [[NSUUID UUID] UUIDString], fileExtension];
+    return [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+}
+
+static void cr_remove_tone_temp(NSString *path)
+{
+    if (path.length) [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+}
+
+// Minimal CAF reader: finds 'desc' and 'data' and zeroes linear PCM samples.
+// CAF integer PCM is always signed, so zero bytes are silence for integer and
+// float. The container and every other chunk stay byte-for-byte unchanged.
+static NSData *cr_caf_zeroed_pcm(NSData *data)
+{
+    if (data.length < 8) return nil;
+    const uint8_t *bytes = data.bytes;
+    if (memcmp(bytes, "caff", 4) != 0) return nil;
+
+    bool isPCM = false;
+    NSUInteger offset = 8;
+    while (offset + 12 <= data.length) {
+        const uint8_t *type = bytes + offset;
+        uint64_t rawSize = 0;
+        for (int i = 0; i < 8; i++)
+            rawSize = (rawSize << 8) | bytes[offset + 4 + i];
+        if (rawSize > INT64_MAX) return nil;
+        int64_t size = (int64_t)rawSize;
+        if (size < 0) return nil;
+
+        NSUInteger body = offset + 12;
+        if (memcmp(type, "desc", 4) == 0) {
+            // mSampleRate (8) then mFormatID
+            if (body + 32 > data.length) return nil;
+            isPCM = memcmp(bytes + body + 8, "lpcm", 4) == 0;
+        } else if (memcmp(type, "data", 4) == 0) {
+            if (!isPCM) return nil;
+            NSUInteger start = body + 4; // skip mEditCount
+            NSUInteger end;
+            if (rawSize > (uint64_t)(data.length - body)) end = data.length;
+            else end = body + (NSUInteger)rawSize;
+            if (start > end) return nil;
+            NSMutableData *copy = [data mutableCopy];
+            memset((uint8_t *)copy.mutableBytes + start, 0, end - start);
+            return copy;
+        }
+
+        if (rawSize > (uint64_t)(data.length - body)) return nil;
+        offset = body + (NSUInteger)rawSize;
     }
-    if (!path.length) {
-        log_user("[CALLREC] Missing bundled payload: %s.%s\n",
-                 payload->resourceBase.UTF8String,
-                 payload->resourceExt.UTF8String);
+    return nil;
+}
+
+// Loudest sample in a file, decoded to float.
+static bool cr_audio_peak(NSData *data, NSString *fileExtension,
+                          float *outPeak, NSError **errorOut)
+{
+    if (data.length == 0) return false;
+    NSString *path = cr_tone_temp_path(fileExtension);
+    if (![data writeToFile:path options:NSDataWritingAtomic error:errorOut]) {
+        cr_remove_tone_temp(path);
+        return false;
+    }
+    @try {
+        NSError *error = nil;
+        AVAudioFile *file = [[AVAudioFile alloc]
+            initForReading:[NSURL fileURLWithPath:path] error:&error];
+        if (!file) {
+            if (errorOut) *errorOut = error;
+            return false;
+        }
+        AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc]
+            initWithPCMFormat:file.processingFormat frameCapacity:4096];
+        if (!buffer || !buffer.floatChannelData) {
+            if (errorOut) *errorOut = [NSError errorWithDomain:@"CyanideCallTone" code:1
+                userInfo:@{ NSLocalizedDescriptionKey: @"Could not allocate an audio buffer." }];
+            return false;
+        }
+        float peak = 0.0f;
+        while (file.framePosition < file.length) {
+            NSError *readError = nil;
+            if (![file readIntoBuffer:buffer error:&readError]) {
+                if (errorOut) *errorOut = readError;
+                return false;
+            }
+            if (buffer.frameLength == 0) break;
+            float * const *channels = buffer.floatChannelData;
+            if (!channels) break;
+            AVAudioChannelCount channelCount = buffer.format.channelCount;
+            for (AVAudioChannelCount channel = 0; channel < channelCount; channel++) {
+                const float *samples = channels[channel];
+                for (AVAudioFrameCount index = 0; index < buffer.frameLength; index++) {
+                    float value = fabsf(samples[index]);
+                    if (value > peak) peak = value;
+                }
+            }
+        }
+        if (outPeak) *outPeak = peak;
+        return true;
+    } @finally {
+        cr_remove_tone_temp(path);
+    }
+}
+
+static bool cr_data_is_silent(NSData *data, NSString *fileExtension)
+{
+    float peak = 0.0f;
+    NSError *error = nil;
+    if (!cr_audio_peak(data, fileExtension, &peak, &error)) {
+        log_user("[CALLREC] Could not decode %s audio: %s\n",
+                 fileExtension.UTF8String,
+                 error.localizedDescription.UTF8String ?: "unknown");
+        return false;
+    }
+    return peak <= kCRSilentPeakThreshold;
+}
+
+static NSData *cr_render_silence(AVAudioFramePosition frames,
+                                 NSDictionary *settings,
+                                 NSString *fileExtension,
+                                 NSError **errorOut)
+{
+    NSString *path = cr_tone_temp_path(fileExtension);
+    @try {
+        NSError *error = nil;
+        AVAudioFile *output = [[AVAudioFile alloc]
+            initForWriting:[NSURL fileURLWithPath:path]
+                  settings:settings
+              commonFormat:AVAudioPCMFormatFloat32
+                 interleaved:NO
+                       error:&error];
+        if (!output) {
+            if (errorOut) *errorOut = error;
+            return nil;
+        }
+        AVAudioFrameCount chunk = 4096;
+        AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc]
+            initWithPCMFormat:output.processingFormat frameCapacity:chunk];
+        if (!buffer || !buffer.floatChannelData) {
+            if (errorOut) *errorOut = [NSError errorWithDomain:@"CyanideCallTone" code:3
+                userInfo:@{ NSLocalizedDescriptionKey: @"Could not allocate a silence buffer." }];
+            return nil;
+        }
+
+        AVAudioFramePosition remaining = frames;
+        while (remaining > 0) {
+            AVAudioFrameCount count = (AVAudioFrameCount)
+                MIN((AVAudioFramePosition)chunk, remaining);
+            buffer.frameLength = count;
+            for (AVAudioChannelCount channel = 0;
+                 channel < output.processingFormat.channelCount; channel++)
+                memset(buffer.floatChannelData[channel], 0, count * sizeof(float));
+            if (![output writeFromBuffer:buffer error:&error]) {
+                if (errorOut) *errorOut = error;
+                return nil;
+            }
+            remaining -= count;
+        }
+        // Releasing the file finalises the container before it is read back.
+        output = nil;
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (data.length == 0) {
+            if (errorOut) *errorOut = [NSError errorWithDomain:@"CyanideCallTone" code:4
+                userInfo:@{ NSLocalizedDescriptionKey: @"The silence file was empty." }];
+            return nil;
+        }
+        return data;
+    } @finally {
+        cr_remove_tone_temp(path);
+    }
+}
+
+// Silence with the original's container, sample rate, channel count and
+// duration. A linear PCM CAF is zeroed in place, so even its byte size stays
+// the same. Anything else is re-encoded from silence with the original's
+// settings; a CAF whose encoder isn't available here (Opus, for example)
+// falls back to 16-bit PCM.
+static NSData *cr_silence_matching(NSData *original, NSString *fileExtension,
+                                   NSError **errorOut)
+{
+    if (original.length == 0) return nil;
+    if ([fileExtension caseInsensitiveCompare:@"caf"] == NSOrderedSame) {
+        NSData *zeroed = cr_caf_zeroed_pcm(original);
+        if (zeroed) {
+            printf("[CALLREC] Zeroed PCM samples in place (%lu bytes).\n",
+                   (unsigned long)zeroed.length);
+            return zeroed;
+        }
+    }
+
+    NSString *path = cr_tone_temp_path(fileExtension);
+    AVAudioFramePosition frames = 0;
+    AVAudioFormat *format = nil;
+    NSDictionary *settings = nil;
+    @try {
+        if (![original writeToFile:path options:NSDataWritingAtomic error:errorOut]) return nil;
+        NSError *error = nil;
+        AVAudioFile *file = [[AVAudioFile alloc]
+            initForReading:[NSURL fileURLWithPath:path] error:&error];
+        if (!file) {
+            if (errorOut) *errorOut = error;
+            return nil;
+        }
+        frames = file.length;
+        format = file.processingFormat;
+        settings = file.fileFormat.settings;
+    } @finally {
+        cr_remove_tone_temp(path);
+    }
+    if (frames <= 0 || !format || settings.count == 0) {
+        if (errorOut) *errorOut = [NSError errorWithDomain:@"CyanideCallTone" code:5
+            userInfo:@{ NSLocalizedDescriptionKey: @"The tone has no audio frames." }];
         return nil;
     }
 
-    NSError *error = nil;
-    NSData *data = [NSData dataWithContentsOfFile:path options:0 error:&error];
-    if (data.length == 0) {
-        log_user("[CALLREC] Could not read bundled payload %s: %s\n",
-                 path.UTF8String,
-                 error.localizedDescription.UTF8String ?: "empty file");
+    NSError *renderError = nil;
+    NSData *silence = cr_render_silence(frames, settings, fileExtension, &renderError);
+    if (!silence && [fileExtension caseInsensitiveCompare:@"caf"] == NSOrderedSame) {
+        printf("[CALLREC] CAF encoder unavailable for this format; using 16-bit PCM.\n");
+        NSDictionary *pcm16 = @{
+            AVFormatIDKey: @(kAudioFormatLinearPCM),
+            AVSampleRateKey: @(format.sampleRate),
+            AVNumberOfChannelsKey: @(format.channelCount),
+            AVLinearPCMBitDepthKey: @16,
+            AVLinearPCMIsFloatKey: @NO,
+            AVLinearPCMIsBigEndianKey: @NO,
+        };
+        silence = cr_render_silence(frames, pcm16, fileExtension, &renderError);
+    }
+    if (silence.length == 0) {
+        if (errorOut) *errorOut = renderError;
         return nil;
     }
-    return data;
+    printf("[CALLREC] Built %s silence, %lld frames at %.1f Hz.\n",
+           fileExtension.UTF8String, (long long)frames, format.sampleRate);
+    return silence;
 }
 
 static bool cr_ensure_backup_dir(void)
@@ -129,7 +360,7 @@ static bool cr_ensure_backup_dir(void)
     return true;
 }
 
-static bool cr_backup_original_if_needed(NSString *targetPath, NSString *fileName, NSData *silentPayload)
+static bool cr_backup_original(NSString *fileName, NSData *original)
 {
     if (!cr_ensure_backup_dir()) return false;
 
@@ -140,33 +371,23 @@ static bool cr_backup_original_if_needed(NSString *targetPath, NSString *fileNam
         return true;
     }
 
-    if (![fm fileExistsAtPath:targetPath]) {
-        log_user("[CALLREC] No existing %s to back up; install will create it.\n",
-                 fileName.UTF8String);
-        return true;
-    }
-
-    NSError *error = nil;
-    NSData *data = [NSData dataWithContentsOfFile:targetPath options:0 error:&error];
-    if (data.length == 0) {
-        log_user("[CALLREC] Could not read original %s for backup: %s\n",
-                 fileName.UTF8String,
-                 error.localizedDescription.UTF8String ?: "empty file");
+    if (original.length == 0) {
+        log_user("[CALLREC] No original %s to back up.\n", fileName.UTF8String);
         return false;
     }
 
     // The backup lives in the app's own folder and is gone after a reinstall,
     // while the silenced file stays. Backing that up as "the original" made a
-    // later Restore write the silent file back and report success. If the
-    // target already is Cyanide's silent payload there is no original here to
-    // save: leave no backup, so Restore says so instead.
-    if (silentPayload.length > 0 && [data isEqualToData:silentPayload]) {
-        log_user("[CALLREC] %s is already the silent file and its original backup is gone; "
-                 "Restore cannot bring the original back.\n", fileName.UTF8String);
+    // later Restore write the silent file back and report success. Never save
+    // a silent file as the original; Restore will report that there is none.
+    if (cr_data_is_silent(original, cr_file_extension(fileName))) {
+        log_user("[CALLREC] %s is already silent; not saving it as the original.\n",
+                 fileName.UTF8String);
         return true;
     }
 
-    if (![data writeToFile:backupPath options:NSDataWritingAtomic error:&error]) {
+    NSError *error = nil;
+    if (![original writeToFile:backupPath options:NSDataWritingAtomic error:&error]) {
         log_user("[CALLREC] Could not write backup for %s: %s\n",
                  fileName.UTF8String,
                  error.localizedDescription.UTF8String ?: "unknown");
@@ -174,7 +395,7 @@ static bool cr_backup_original_if_needed(NSString *targetPath, NSString *fileNam
     }
     chmod(backupPath.UTF8String, 0600);
     log_user("[CALLREC] Backed up original %s (%lu bytes).\n",
-             fileName.UTF8String, (unsigned long)data.length);
+             fileName.UTF8String, (unsigned long)original.length);
     return true;
 }
 
@@ -411,30 +632,165 @@ static bool cr_write_data_to_target(NSData *data, NSString *targetPath)
     return ok;
 }
 
+// Reads the installed file back: it must be exactly the bytes written, and
+// (when silencing) it must decode to silence. Catches a half-written or
+// wrongly encoded tone instead of reporting success from the write alone.
+static bool cr_verify_written_data(NSData *expected, NSString *targetPath,
+                                   NSString *fileName, bool expectSilence)
+{
+    NSError *error = nil;
+    NSData *actual = [NSData dataWithContentsOfFile:targetPath options:0 error:&error];
+    if (actual.length == 0) {
+        log_user("[CALLREC] Read-back of %s failed: %s\n",
+                 fileName.UTF8String,
+                 error.localizedDescription.UTF8String ?: "empty file");
+        return false;
+    }
+    if (![actual isEqualToData:expected]) {
+        log_user("[CALLREC] Read-back of %s does not match the bytes written.\n",
+                 fileName.UTF8String);
+        return false;
+    }
+    if (!expectSilence) return true;
+
+    float peak = 0.0f;
+    NSError *audioError = nil;
+    if (!cr_audio_peak(actual, cr_file_extension(fileName), &peak, &audioError)) {
+        log_user("[CALLREC] Read-back of %s could not be decoded: %s\n",
+                 fileName.UTF8String,
+                 audioError.localizedDescription.UTF8String ?: "unknown");
+        return false;
+    }
+    if (peak > kCRSilentPeakThreshold) {
+        log_user("[CALLREC] Read-back of %s is not silent (peak %.6f).\n",
+                 fileName.UTF8String, peak);
+        return false;
+    }
+    printf("[CALLREC] Verified %s: %lu bytes, decoded peak %.6f.\n",
+           fileName.UTF8String, (unsigned long)actual.length, peak);
+    return true;
+}
+
 static bool cr_disable_payloads(void)
 {
     bool ok = true;
+    NSFileManager *fm = [NSFileManager defaultManager];
     size_t count = sizeof(kCRPayloads) / sizeof(kCRPayloads[0]);
     for (size_t i = 0; i < count; i++) {
         const CRSoundPayload *payload = &kCRPayloads[i];
-        NSString *targetPath = cr_target_path(payload->fileName);
-        NSData *data = cr_payload_data(payload);
-        if (data.length == 0) {
+        NSString *fileName = payload->fileName;
+        NSString *targetPath = cr_target_path(fileName);
+        if (![fm fileExistsAtPath:targetPath]) {
+            if (payload->optional) {
+                log_user("[CALLREC] Optional %s is not on this iOS; skipped.\n",
+                         fileName.UTF8String);
+            } else {
+                log_user("[CALLREC] %s is missing; nothing to silence.\n",
+                         fileName.UTF8String);
+                ok = false;
+            }
+            continue;
+        }
+
+        NSError *readError = nil;
+        NSData *current = [NSData dataWithContentsOfFile:targetPath options:0 error:&readError];
+        if (current.length == 0) {
+            log_user("[CALLREC] Could not read %s: %s\n",
+                     fileName.UTF8String,
+                     readError.localizedDescription.UTF8String ?: "empty file");
             ok = false;
             continue;
         }
-        if (!cr_backup_original_if_needed(targetPath, payload->fileName, data)) {
+
+        NSString *extension = cr_file_extension(fileName);
+        if (cr_data_is_silent(current, extension)) {
+            log_user("[CALLREC] %s is already silent; left as is.\n",
+                     fileName.UTF8String);
+            continue;
+        }
+
+        if (!cr_backup_original(fileName, current)) {
             ok = false;
             continue;
         }
-        if (!cr_write_data_to_target(data, targetPath)) {
+
+        NSError *silenceError = nil;
+        NSData *silent = cr_silence_matching(current, extension, &silenceError);
+        if (silent.length == 0) {
+            log_user("[CALLREC] Could not build silence for %s: %s\n",
+                     fileName.UTF8String,
+                     silenceError.localizedDescription.UTF8String ?: "unknown");
+            ok = false;
+            continue;
+        }
+        if (!cr_write_data_to_target(silent, targetPath)) {
+            ok = false;
+            continue;
+        }
+        if (!cr_verify_written_data(silent, targetPath, fileName, true)) {
+            log_user("[CALLREC] Putting the original %s back after the failed check.\n",
+                     fileName.UTF8String);
+            if (!cr_write_data_to_target(current, targetPath))
+                log_user("[CALLREC] WARNING: rollback of %s failed; its backup is kept.\n",
+                         fileName.UTF8String);
             ok = false;
             continue;
         }
         log_user("[CALLREC] Silenced %s (%lu bytes).\n",
-                 payload->fileName.UTF8String, (unsigned long)data.length);
+                 fileName.UTF8String, (unsigned long)silent.length);
     }
     return ok;
+}
+
+static bool cr_restore_one(const CRSoundPayload *payload, NSString *backupPath)
+{
+    NSString *fileName = payload->fileName;
+    NSString *targetPath = cr_target_path(fileName);
+    NSError *error = nil;
+    NSData *current = [NSData dataWithContentsOfFile:targetPath options:0 error:&error];
+    if (current.length == 0) {
+        if (payload->optional) {
+            log_user("[CALLREC] Optional %s is not present; skipped.\n", fileName.UTF8String);
+            return true;
+        }
+        log_user("[CALLREC] Could not read current %s: %s\n",
+                 fileName.UTF8String,
+                 error.localizedDescription.UTF8String ?: "empty file");
+        return false;
+    }
+
+    NSString *extension = cr_file_extension(fileName);
+    // Only a tone that is still silent is ours to replace. If iOS rebuilt a
+    // newer original after an update or a language change, leave it alone.
+    if (!cr_data_is_silent(current, extension)) {
+        log_user("[CALLREC] %s is not silent (probably a newer original); left unchanged.\n",
+                 fileName.UTF8String);
+        return true;
+    }
+
+    NSData *backup = [NSData dataWithContentsOfFile:backupPath options:0 error:&error];
+    if (backup.length == 0) {
+        log_user("[CALLREC] No usable original backup for %s; leaving the silenced file unchanged.\n",
+                 fileName.UTF8String);
+        return false;
+    }
+    if (cr_data_is_silent(backup, extension)) {
+        log_user("[CALLREC] The backup for %s is itself silent; refusing to restore it as the original.\n",
+                 fileName.UTF8String);
+        return false;
+    }
+    if (!cr_write_data_to_target(backup, targetPath)) return false;
+    if (!cr_verify_written_data(backup, targetPath, fileName, false)) {
+        log_user("[CALLREC] Putting the silenced %s back after the failed restore check.\n",
+                 fileName.UTF8String);
+        if (!cr_write_data_to_target(current, targetPath))
+            log_user("[CALLREC] WARNING: rollback of %s failed; its backup is kept.\n",
+                     fileName.UTF8String);
+        return false;
+    }
+    log_user("[CALLREC] Restored original %s (%lu bytes).\n",
+             fileName.UTF8String, (unsigned long)backup.length);
+    return true;
 }
 
 static bool cr_restore_payloads(void)
@@ -442,22 +798,8 @@ static bool cr_restore_payloads(void)
     bool ok = true;
     size_t count = sizeof(kCRPayloads) / sizeof(kCRPayloads[0]);
     for (size_t i = 0; i < count; i++) {
-        const CRSoundPayload *payload = &kCRPayloads[i];
-        NSString *backupPath = cr_backup_path(payload->fileName);
-        NSError *error = nil;
-        NSData *data = [NSData dataWithContentsOfFile:backupPath options:0 error:&error];
-        if (data.length == 0) {
-            log_user("[CALLREC] No usable backup for %s; leaving current file unchanged.\n",
-                     payload->fileName.UTF8String);
+        if (!cr_restore_one(&kCRPayloads[i], cr_backup_path(kCRPayloads[i].fileName)))
             ok = false;
-            continue;
-        }
-        if (!cr_write_data_to_target(data, cr_target_path(payload->fileName))) {
-            ok = false;
-            continue;
-        }
-        log_user("[CALLREC] Restored original %s (%lu bytes).\n",
-                 payload->fileName.UTF8String, (unsigned long)data.length);
     }
     return ok;
 }

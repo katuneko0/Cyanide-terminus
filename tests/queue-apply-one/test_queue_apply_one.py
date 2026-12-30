@@ -8,7 +8,7 @@ def method(src, sig):
 CODE = method(Q, "- (BOOL)commitOnlyPackage:(Package *)package") + method(Q, "- (Package *)packageInArray:(NSArray<Package *> *)array matching:(Package *)package")
 assert "keepsQueueOpen = YES" in method(V, "- (void)applyOnly:(Package *)pkg")
 done = method(P, "- (void)didTapDone")
-assert done.index("keepsQueueOpen && [PackageQueue sharedQueue].pendingCount > 0") < done.index("removeObjectAtIndex")
+assert done.index("keepsQueueOpen && [PackageQueue sharedQueue].pendingCount > 0") < done.index("popViewControllerAnimated") < done.index("dismissViewControllerAnimated")
 STUB = r'''
 #import <Foundation/Foundation.h>
 #include <assert.h>

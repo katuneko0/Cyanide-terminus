@@ -1042,9 +1042,244 @@ static bool ds_replace_dock_glass_view(uint64_t dock, uint64_t glass, uint64_t i
     return ok;
 }
 
+// iPhone Duo (and iPad): a floating dock instead of SBDockView, one per window
+// scene, so one for each of the Duo's screens.
+static int ds_floating_docks(uint64_t *docks, int cap)
+{
+    uint64_t app = r_msg2_main(r_class("UIApplication"), "sharedApplication", 0, 0, 0, 0);
+    uint64_t set = r_is_objc_ptr(app) && r_responds_main(app, "connectedScenes")
+        ? r_msg2_main_retained(app, "connectedScenes") : 0;
+    uint64_t all = set ? r_msg2_main_retained(set, "allObjects") : 0;
+    uint64_t scenes[16];
+    int n = all ? r_array_items_of_class(all, 0, scenes, 16) : 0, count = 0;
+    for (int i = 0; i < n && count < cap; i++) {
+        uint64_t ctrl = r_responds_main(scenes[i], "floatingDockController")
+            ? r_msg2_main(scenes[i], "floatingDockController", 0, 0, 0, 0) : 0;
+        if (!r_is_objc_ptr(ctrl)) continue;
+        uint64_t vc = r_responds_main(ctrl, "floatingDockViewController")
+            ? r_msg2_main(ctrl, "floatingDockViewController", 0, 0, 0, 0) : ctrl;
+        if (!r_is_objc_ptr(vc)) continue;
+        uint64_t dock = r_responds_main(vc, "dockView") ? r_msg2_main(vc, "dockView", 0, 0, 0, 0) : 0;
+        if (!r_is_objc_ptr(dock) && r_responds_main(vc, "floatingDockView"))
+            dock = r_msg2_main(vc, "floatingDockView", 0, 0, 0, 0);
+        if (!r_is_objc_ptr(dock) || !r_responds_main(dock, "mainPlatterView") ||
+            !r_responds_main(dock, "userIconListView")) continue;
+        bool seen = false;
+        for (int j = 0; j < count; j++) seen = seen || docks[j] == dock;
+        if (!seen) docks[count++] = dock;
+    }
+    r_release(all);
+    r_release(set);
+    return count;
+}
+
+static bool ds_view_is_inside(uint64_t view, uint64_t ancestor)
+{
+    for (int i = 0; i < 12 && r_is_objc_ptr(view); i++) {
+        if (view == ancestor) return true;
+        view = r_msg2_main(view, "superview", 0, 0, 0, 0);
+    }
+    return false;
+}
+
+// Moves every subview, in order. False if one stayed behind.
+static bool ds_move_subviews(uint64_t from, uint64_t to)
+{
+    uint64_t list = r_msg2_main_retained(from, "subviews");
+    uint64_t views[32];
+    int n = list ? r_array_items_of_class(list, 0, views, 32) : 0;
+    for (int i = 0; i < n; i++) r_msg2_main(to, "addSubview:", views[i], 0, 0, 0);
+    r_release(list);
+    list = r_msg2_main_retained(from, "subviews");
+    bool ok = list && r_msg2_main(list, "count", 0, 0, 0, 0) == 0 && r_last_main_ok();
+    r_release(list);
+    return ok;
+}
+
+static bool ds_set_glass_container(uint64_t dock, uint64_t ivar, uint64_t view)
+{
+    r_dlsym_call(R_TIMEOUT, "object_setIvarWithStrongDefault", dock, ivar, view, 0, 0, 0, 0, 0);
+    return r_dlsym_call(R_TIMEOUT, "object_getIvar", dock, ivar, 0, 0, 0, 0, 0, 0) == view;
+}
+
+// The views an apply replaced or added stay with the dock, for the undo.
+static uint64_t ds_dock_kept(uint64_t dock, const char *key)
+{
+    return r_dlsym_call(R_TIMEOUT, "objc_getAssociatedObject", dock, r_sel(key), 0, 0, 0, 0, 0, 0);
+}
+
+static bool ds_dock_keep(uint64_t dock, const char *key, uint64_t view)
+{
+    r_dlsym_call(R_TIMEOUT, "objc_setAssociatedObject", dock, r_sel(key), view, 1 /* RETAIN_NONATOMIC */,
+                 0, 0, 0, 0);
+    return ds_dock_kept(dock, key) == view;
+}
+
+static void ds_layout_floating_dock(uint64_t dock)
+{
+    if (r_responds_main(dock, "updateMainPlatterMetrics"))
+        r_msg2_main(dock, "updateMainPlatterMetrics", 0, 0, 0, 0);
+    r_msg2_main(dock, "setNeedsLayout", 0, 0, 0, 0);
+    r_msg2_main(dock, "layoutIfNeeded", 0, 0, 0, 0);
+}
+
+static bool ds_show_floating_dock_background(uint64_t dock, uint64_t platter, uint64_t ivar)
+{
+    uint64_t glass = ds_dock_kept(dock, "cyanideDockGlass");
+    uint64_t host = ds_dock_kept(dock, "cyanideDockHost");
+    bool ok = true;
+    if (r_is_objc_ptr(glass)) {
+        uint64_t plain = r_dlsym_call(R_TIMEOUT, "object_getIvar", dock, ivar, 0, 0, 0, 0, 0, 0);
+        if (r_is_objc_ptr(plain) && plain != glass) {
+            // Its tag is where the glass was among the platter's subviews.
+            uint64_t index = r_msg2_main(plain, "tag", 0, 0, 0, 0);
+            r_msg2_main(platter, "insertSubview:atIndex:", glass, index, 0, 0);
+            ok = ds_move_subviews(plain, glass) && ds_set_glass_container(dock, ivar, glass);
+            if (ok) r_msg2_main(plain, "removeFromSuperview", 0, 0, 0, 0);
+        }
+    }
+    if (!ok) return false;              // the icons may still be in the plain view
+    r_msg2_main(platter, "setHidden:", 0, 0, 0, 0);
+    if (r_is_objc_ptr(host)) r_msg2_main(host, "removeFromSuperview", 0, 0, 0, 0);
+    uint64_t shadow = r_ivar_value(platter, "_shadowView");
+    if (r_is_objc_ptr(shadow)) r_msg2_main(shadow, "setHidden:", 0, 0, 0, 0);
+    if (r_responds_main(platter, "setHasShadow:")) r_msg2_main(platter, "setHasShadow:", 1, 0, 0, 0);
+    ok = r_last_main_ok();
+    ds_dock_keep(dock, "cyanideDockGlass", 0);
+    ds_dock_keep(dock, "cyanideDockHost", 0);
+    ds_layout_floating_dock(dock);
+    return ok;
+}
+
+// The Duo's outer screen draws glass on the platter itself, too: hide that, and
+// keep the icons in a plain view of the same size next to it.
+static bool ds_move_dock_off_platter(uint64_t dock, uint64_t platter, uint64_t content,
+                                     uint64_t icons)
+{
+    if (r_is_objc_ptr(ds_dock_kept(dock, "cyanideDockHost"))) return true;
+    uint64_t parent = r_msg2_main(platter, "superview", 0, 0, 0, 0);
+    uint64_t host = r_msg2_main(r_class("UIView"), "new", 0, 0, 0, 0);
+    if (!r_is_objc_ptr(parent) || !r_is_objc_ptr(host)) return false;
+    bool ok = ds_dock_keep(dock, "cyanideDockHost", host);
+    r_msg2_main(host, "release", 0, 0, 0, 0);
+    if (!ok) return false;
+    r_msg2_main(host, "setTranslatesAutoresizingMaskIntoConstraints:", 0, 0, 0, 0);
+    r_msg2_main(parent, "insertSubview:aboveSubview:", host, platter, 0, 0);
+    static const char *const anchors[] = { "leadingAnchor", "topAnchor", "widthAnchor", "heightAnchor" };
+    for (int i = 0; ok && i < 4; i++) {
+        uint64_t mine = r_msg2_main(host, anchors[i], 0, 0, 0, 0);
+        uint64_t its = r_msg2_main(platter, anchors[i], 0, 0, 0, 0);
+        uint64_t same = r_is_objc_ptr(mine) && r_is_objc_ptr(its)
+            ? r_msg2_main(mine, "constraintEqualToAnchor:", its, 0, 0, 0) : 0;
+        ok = r_is_objc_ptr(same);
+        if (ok) r_msg2_main(same, "setActive:", 1, 0, 0, 0);
+        ok = ok && r_last_main_ok();
+    }
+    if (!ok) return false;
+    r_msg2_main(host, "addSubview:", content, 0, 0, 0);
+    if (!ds_view_is_inside(icons, host)) return false;     // they would go with the platter
+    r_msg2_main(platter, "setHidden:", 1, 0, 0, 0);
+    return r_last_main_ok();
+}
+
+// After dabarry06's fix for the iPhone Duo (issue 180), which works on both of
+// its screens. The glass view is kept, so the undo puts the same one back.
+static bool ds_set_floating_dock_background_hidden(uint64_t dock, bool hidden)
+{
+    uint64_t platter = r_msg2_main(dock, "mainPlatterView", 0, 0, 0, 0);
+    uint64_t icons = r_msg2_main(dock, "userIconListView", 0, 0, 0, 0);
+    uint64_t name = ds_ivar_name_ptr("_glassContainerView");
+    uint64_t ivar = name ? r_dlsym_call(R_TIMEOUT, "class_getInstanceVariable",
+                                        ds_object_class(dock), name, 0, 0, 0, 0, 0, 0) : 0;
+    uint64_t glass = ivar ? r_dlsym_call(R_TIMEOUT, "object_getIvar", dock, ivar, 0, 0, 0, 0, 0, 0) : 0;
+    if (!r_is_objc_ptr(platter) || !r_is_objc_ptr(icons) || !r_is_objc_ptr(glass)) {
+        printf("[DST:DOCK] floating 0x%llx: platter 0x%llx icons 0x%llx glass 0x%llx\n", dock, platter, icons, glass);
+        log_user("[DOCK] This iOS version draws the dock in a way Cyanide doesn't know. Nothing was changed.\n");
+        return false;
+    }
+    if (!hidden) {
+        bool ok = ds_show_floating_dock_background(dock, platter, ivar);
+        printf("[DST:DOCK] floating 0x%llx glass put back=%d\n", dock, ok);
+        return ok;
+    }
+    ds_log_dock_parents(icons, glass);
+
+    if (!r_is_objc_ptr(ds_dock_kept(dock, "cyanideDockGlass"))) {
+        uint64_t siblings = r_msg2_main_retained(platter, "subviews");
+        uint64_t index = siblings ? r_msg2_main(siblings, "indexOfObject:", glass, 0, 0, 0) : UINT64_MAX;
+        r_release(siblings);
+        struct { double x, y, w, h; } frame = {0};
+        uint64_t plain = r_msg2_main(r_class("UIView"), "new", 0, 0, 0, 0);
+        if (index > 64 || !r_is_objc_ptr(plain) ||
+            !r_msg2_main_struct_ret(glass, "frame", &frame, sizeof(frame), NULL, 0, NULL, 0, NULL, 0, NULL, 0) ||
+            !ds_dock_keep(dock, "cyanideDockGlass", glass)) {
+            if (r_is_objc_ptr(plain)) r_msg2_main(plain, "release", 0, 0, 0, 0);
+            printf("[DST:DOCK] floating 0x%llx: glass is not in the platter\n", dock);
+            log_user("[DOCK] This iOS version draws the dock in a way Cyanide doesn't know. Nothing was changed.\n");
+            return false;
+        }
+        r_msg2_main(plain, "setTag:", index, 0, 0, 0);
+        r_msg2_main_raw(plain, "setFrame:", &frame, sizeof(frame), NULL, 0, NULL, 0, NULL, 0);
+        r_msg2_main(plain, "setAutoresizingMask:", r_msg2_main(glass, "autoresizingMask", 0, 0, 0, 0), 0, 0, 0);
+        r_msg2_main(platter, "insertSubview:aboveSubview:", plain, glass, 0, 0);
+        bool ok = ds_set_glass_container(dock, ivar, plain) && ds_move_subviews(glass, plain) &&
+                  ds_view_is_inside(icons, dock) && !ds_view_is_inside(icons, glass);
+        r_msg2_main(plain, "release", 0, 0, 0, 0);
+        if (!ok) {
+            // Everything back before the plain view goes.
+            bool back = ds_move_subviews(plain, glass) && ds_set_glass_container(dock, ivar, glass);
+            if (back) {
+                r_msg2_main(plain, "removeFromSuperview", 0, 0, 0, 0);
+                ds_dock_keep(dock, "cyanideDockGlass", 0);
+            }
+            printf("[DST:DOCK] floating 0x%llx: could not swap the glass view, back=%d\n", dock, back);
+            return false;
+        }
+        r_msg2_main(glass, "removeFromSuperview", 0, 0, 0, 0);
+        glass = plain;
+    }
+
+    uint64_t shadow = r_ivar_value(platter, "_shadowView");
+    if (r_responds_main(platter, "setHasShadow:")) r_msg2_main(platter, "setHasShadow:", 0, 0, 0, 0);
+    if (r_is_objc_ptr(shadow)) r_msg2_main(shadow, "setHidden:", 1, 0, 0, 0);
+
+    // 466x678 points outside, 951x669 inside: go by the short side, which stays
+    // the same when the phone is turned.
+    struct { double x, y, w, h; } bounds = {0};
+    uint64_t window = r_msg2_main(dock, "window", 0, 0, 0, 0);
+    bool ok = r_is_objc_ptr(window) &&
+        r_msg2_main_struct_ret(window, "bounds", &bounds, sizeof(bounds), NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+    double side = bounds.w < bounds.h ? bounds.w : bounds.h;
+    if (ok && side > 0 && side < 600) {
+        ok = ds_move_dock_off_platter(dock, platter, glass, icons);
+        if (!ok) ds_show_floating_dock_background(dock, platter, ivar);
+    }
+    if (ok) ds_layout_floating_dock(dock);
+    ds_log_dock_parents(icons, 0);
+    printf("[DST:DOCK] floating 0x%llx %.0fx%.0f hidden=%d\n", dock, bounds.w, bounds.h, ok);
+    return ok;
+}
+
+static bool ds_set_floating_docks_background_hidden(const uint64_t *docks, int count, bool hidden)
+{
+    bool ok = true;
+    for (int i = 0; i < count; i++) ok = ds_set_floating_dock_background_hidden(docks[i], hidden) && ok;
+    // iOS sets the glass again when light/dark changes: make that do nothing.
+    // The undo has put these methods back by now.
+    if (hidden && ok)
+        ok = ds_force_method_zero("UIView", "sbh_applyDockGlassWithUserInterfaceStyle:") &&
+             ds_force_method_zero("UIView", "sbh_applyDockGlassWithGrouping:userInterfaceStyle:");
+    return ok;
+}
+
 static bool ds_set_dock_background_hidden(bool hidden)
 {
     uint64_t dock = ds_dock_view();
+    if (!dock) {
+        uint64_t docks[4];
+        int count = ds_floating_docks(docks, 4);
+        if (count) return ds_set_floating_docks_background_hidden(docks, count, hidden);
+    }
     uint64_t view = dock ? r_msg2_main(dock, "backgroundView", 0, 0, 0, 0) : 0;
     uint64_t icons = dock ? r_msg2_main(dock, "dockListView", 0, 0, 0, 0) : 0;
     if (!r_is_objc_ptr(view) || !r_is_objc_ptr(icons)) {
@@ -2264,7 +2499,7 @@ void darksword_tweak_double_tap_check_in_session(const char *when)
            when, reachable, covered, broken, unknown);
 }
 
-// Extend Lock Screen Duration.
+// Extend Lock Screen Timeout.
 //
 // The lock screen's dim-then-sleep floor is the SpringBoard preference
 // `SBMinimumLockscreenIdleTime` (domain com.apple.springboard), read by

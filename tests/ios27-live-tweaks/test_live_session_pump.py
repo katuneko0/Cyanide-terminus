@@ -175,6 +175,36 @@ int main(void) {
                 else
                     pumpEarly++;""", session)
 
+    def test_js_tweaks_hold_session_only_with_active_timers(self):
+        ql_h = (CY / "tweaks/QuickLoader.h").read_text()
+        rt_h = (CY / "tweaks/RepoTweaks.h").read_text()
+        self.assertIn("bool quickloader_has_active_timers(void);", ql_h)
+        self.assertIn("void quickloader_request_stop(void);", ql_h)
+        self.assertIn("bool repotweaks_has_active_timers(void);", rt_h)
+        self.assertIn("void repotweaks_request_stop(void);", rt_h)
+
+        entries = body(
+            self.settings,
+            "static void settings_each_springboard_cleanup_entry(",
+        )
+        self.assertIn(
+            '{ kSettingsQuickLoaderEnabled, "QuickLoader", '
+            "settings_request_quickloader_stop, settings_stop_quickloader_registered, "
+            "NULL, settings_quickloader_running, NO, NO },",
+            entries,
+        )
+        self.assertIn(
+            '{ kSettingsRepoTweaksEnabled, "RepoTweaks", '
+            "settings_request_repotweaks_stop, settings_stop_repotweaks_registered, "
+            "NULL, settings_repotweaks_running, NO, NO },",
+            entries,
+        )
+
+        bg = body(self.settings, "void settings_application_did_enter_background(void)")
+        live_block = bg[bg.index("BOOL anyLiveLoopNeeded"):bg.index("if (anyLiveLoopNeeded)")]
+        self.assertIn("settings_quickloader_running()", live_block)
+        self.assertIn("settings_repotweaks_running()", live_block)
+
 
 if __name__ == "__main__":
     unittest.main()

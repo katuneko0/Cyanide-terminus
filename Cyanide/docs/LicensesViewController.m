@@ -4,6 +4,7 @@
 //
 
 #import "LicensesViewController.h"
+#import "../Localization/CyanideLanguage.h"
 
 #pragma mark - LicenseTextViewController
 
@@ -25,7 +26,7 @@
         NSString *text = path ? [NSString stringWithContentsOfFile:path
                                                           encoding:NSUTF8StringEncoding
                                                              error:nil] : nil;
-        [texts addObject:text ?: [NSString stringWithFormat:@"%@ is missing from this build.", file]];
+        [texts addObject:text ?: CyanideLocalized([NSString stringWithFormat:@"%@ is missing from this build.", file])];
     }
 
     UITextView *view = [[UITextView alloc] initWithFrame:self.view.bounds];

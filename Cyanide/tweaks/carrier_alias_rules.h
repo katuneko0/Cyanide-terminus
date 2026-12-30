@@ -56,11 +56,30 @@ static inline const CarrierAliasRule *carrier_alias_find(const CarrierAliasRule 
     return NULL;
 }
 
+// The user's rule for a name that differs only by line breaks or tabs. Some
+// carriers send "Name\n"; the editor shows and saves "Name", which SpringBoard
+// doesn't treat as the same.
+static inline const CarrierAliasRule *carrier_alias_find_loose(const CarrierAliasRule *rules, size_t count,
+                                                               const char *carrier)
+{
+    const CarrierAliasRule *exact = carrier_alias_find(rules, count, carrier);
+    if (exact) return exact;
+    char bare[CARRIER_ALIAS_NAME_MAX];
+    size_t n = 0;
+    for (; *carrier && n < sizeof(bare) - 1; carrier++) {
+        if (!strchr("\r\n\t", *carrier)) bare[n++] = *carrier;
+    }
+    bare[n] = 0;
+    return *carrier || !n ? NULL : carrier_alias_find(rules, count, bare);
+}
+
 // Adds one bundle rule (carrier, original, prefix) to the list both slots share.
 // - A carrier the user renamed is left out; the user's rules are added last.
 // - A bundle that itself shows a renamed carrier ("X" -> "Carrier One") shows the
 //   user's name instead, since SpringBoard looks a name up only once. One
 //   lookup here too, so swapping two names (A -> B, B -> A) works.
+// - Both also hold for a name with a line break, but such a carrier keeps its
+//   rule: the user's own rule may not match it.
 // - Two bundles giving one name different labels can't share a list.
 static inline CarrierAliasMergeResult carrier_alias_merge_native(const CarrierAliasRule *rules, size_t ruleCount,
                                                                  CarrierAliasNativeRule *list, size_t *count,
@@ -75,7 +94,8 @@ static inline CarrierAliasMergeResult carrier_alias_merge_native(const CarrierAl
     }
     if (*count >= cap) return CARRIER_ALIAS_MERGE_FULL;
     CarrierAliasNativeRule rule = *add;
-    const CarrierAliasRule *user = carrier_alias_find(rules, ruleCount, rule.original);
+    const CarrierAliasRule *user = carrier_alias_find_loose(rules, ruleCount, rule.carrier);
+    if (!user) user = carrier_alias_find_loose(rules, ruleCount, rule.original);
     strcpy(rule.shown, user ? user->shown : rule.original);
     list[(*count)++] = rule;
     return CARRIER_ALIAS_MERGE_OK;

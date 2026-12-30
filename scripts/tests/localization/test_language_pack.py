@@ -74,11 +74,15 @@ for code, pack_path in PACKS.items():
     assert len(compiled) == len(set(compiled)), f"{code}: duplicate pattern"
     pattern_sets[code] = compiled
 
+# Packs that translate more than the shared copy. They still need all of it,
+# with the shared patterns in the same order.
+EXTENDED = {"zh-Hans"}
 for code in PACKS:
     missing = catalogs["de"] - catalogs[code]
-    extra = catalogs[code] - catalogs["de"]
+    extra = set() if code in EXTENDED else catalogs[code] - catalogs["de"]
     assert not (missing or extra), f"{code}: missing {sorted(missing)}; extra {sorted(extra)}"
-    assert pattern_sets[code] == pattern_sets["de"], f"{code}: pattern coverage or order differs"
+    shared = [p for p in pattern_sets[code] if code not in EXTENDED or p in pattern_sets["de"]]
+    assert shared == pattern_sets["de"], f"{code}: pattern coverage or order differs"
 
 impl = IMPL.read_text(encoding="utf-8")
 for symbol in ("CyanideLanguageInstall", "CyanideLocalized",
@@ -101,8 +105,16 @@ for code in SYSTEM_PACKS:
 controls = json.loads((ROOT / "CyanideControls/Localizable.xcstrings").read_text(encoding="utf-8"))
 assert controls["sourceLanguage"] == "en"
 assert controls["strings"], "Control Center and Shortcuts catalog is empty"
+# Only these additional Shortcuts strings ship in the extended pack alone.
+extended_controls = {
+    "Location Services Action", "Toggle", "Turn On", "Turn Off", "Action",
+    "${action} Location Services",
+    "Opens Cyanide to turn Location Services on, off, or toggle it.",
+}
+assert extended_controls <= controls["strings"].keys()
 for key, item in controls["strings"].items():
-    assert set(item["localizations"]) == set(SYSTEM_PACKS), f"Controls: incomplete {key!r}"
+    expected = EXTENDED if key in extended_controls else set(SYSTEM_PACKS)
+    assert set(item["localizations"]) == expected, f"Controls: incomplete {key!r}"
     for code, localization in item["localizations"].items():
         unit = localization["stringUnit"]
         assert unit["state"] == "translated" and unit["value"].strip(), f"Controls: {code} {key!r}"

@@ -53,7 +53,7 @@
     // People send screenshots of this screen: show which version refused.
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     UILabel *appVersion = [UILabel new];
-    appVersion.text = [NSString stringWithFormat:@"Cyanide %@ (%@)",
+    appVersion.text = [NSString stringWithFormat:CyanideLocalized(@"Cyanide %@ (%@)"),
                        info[@"CFBundleShortVersionString"] ?: @"?",
                        info[@"CFBundleVersion"] ?: @"?"];
     appVersion.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -65,8 +65,8 @@
         ? @"\n\nCyanide can't run on this device yet."
         : @"\n\nCyanide can't run here. Please uninstall it.";
     if (legacy) outcome = @"\n\nInstalling it replaces this app.";   // same bundle identifier
-    message.text = [settings_unsupported_message()
-        stringByAppendingString:experimental ? @"" : outcome];
+    message.text = [CyanideLocalized(settings_unsupported_message())
+        stringByAppendingString:experimental ? @"" : CyanideLocalized(outcome)];
     message.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     message.adjustsFontForContentSizeCategory = YES;
     message.textColor = UIColor.secondaryLabelColor;
@@ -98,7 +98,7 @@
         // (model, build, kernel version). Reads sysctls only; no kernel access.
         UIButton *share = [UIButton buttonWithType:UIButtonTypeSystem];
         UIButtonConfiguration *cfg = [UIButtonConfiguration tintedButtonConfiguration];
-        cfg.title = @"Share Device Info";
+        cfg.title = CyanideLocalized(@"Share Device Info");
         cfg.image = [UIImage systemImageNamed:@"square.and.arrow.up"];
         cfg.imagePadding = 6;
         share.configuration = cfg;

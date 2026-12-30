@@ -4,6 +4,7 @@
 //
 
 #import "DocsViewController.h"
+#import "../Localization/CyanideLanguage.h"
 
 #pragma mark - DocsSectionHeader
 
@@ -601,7 +602,7 @@ static NSString * const kFooterID      = @"DocsFooter";
     if (isCode) {
         [cell configureCodeWithText:text filename:row[@"filename"]];
     } else {
-        [cell configureProseWithText:text];
+        [cell configureProseWithText:CyanideLocalized(text)];
     }
     return cell;
 }

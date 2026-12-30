@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "same A14 kernelcache as iPhone13,2/13,3 / 24A446; target profile and PID-hash-only RemoteCall shared; ANE plan from target.m (subtype 4); Experimental opt-in, not run on hardware",
+  "status": "same A14 kernelcache as iPhone13,2/13,3 / 24A446; target profile and PID-hash-only RemoteCall shared; ANE plan from target.m (subtype 4); testers ran tweaks with Cyanide Beta 7 (issues #88, #228)",
   "machine": "iPhone13,4",
   "build": "24A446",
   "device": "iPhone 12 Pro Max",
@@ -29,7 +29,7 @@
     "zero_h18_template"
   ],
   "remotecall": "KRWDuoRemoteCallTarget24A446H13Phone13_3 (same kernelcache as iPhone13,2/13,3)",
-  "runtime_validated": false,
+  "runtime_validated": true,
   "kernel_sha256": "76e0da7892f11a1ff7265cf217306c1211434682a2f398f6bfd7a042d7611fd4",
   "firmware": {
     "ipsw_sha256": "b5da648b0c21aa9f8329db7dd56858fb3f65ea39e6f398fc898db1dcf470b576",

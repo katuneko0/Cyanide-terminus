@@ -236,6 +236,10 @@ fi
 /usr/libexec/PlistBuddy -c "Delete :CyanideBuildDate" "$APP_PATH/Info.plist" >/dev/null 2>&1 || true
 /usr/libexec/PlistBuddy -c "Add :CyanideBuildDate string $(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$APP_PATH/Info.plist"
 
+# Full screen on the iPhone Duo's open screen, whatever Xcode built it.
+. "$PWD/scripts/sdk-stamp.sh"
+stamp_minimum_sdk "$APP_PATH/Cyanide"
+
 IPA_OUT="$PWD/build/${IPA_PREFIX}-${VERSION}.ipa"
 IPA_BASENAME="$(basename "$IPA_OUT")"
 LATEST_BASENAME="$(basename "$IPA_LATEST")"

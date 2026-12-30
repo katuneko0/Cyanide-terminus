@@ -26,6 +26,9 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
 @property (nonatomic, strong) QueuePopupBar *popupBar;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *popupBarConstraints;
 @property (nonatomic, strong) NSLayoutConstraint *popupBarBottomConstraint;
+// iOS 26 and later: holds popupBar, in the same glass as the tab bar.
+@property (nonatomic, strong) UITabAccessory *popupAccessory API_AVAILABLE(ios(26.0));
+@property (nonatomic, strong) UINavigationController *queueSheet;
 @property (nonatomic, strong) NSTimer *sourcesRefreshTimer;
 // Kept while the Repo sources switch hides it, so turning it back on restores
 // the same tab.
@@ -40,13 +43,17 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
 
     [self installPackagesAndSourcesTabsIfNeeded];
 
-    self.popupBar = [[QueuePopupBar alloc] initWithFrame:CGRectZero];
-    self.popupBar.translatesAutoresizingMaskIntoConstraints = NO;
+    if (@available(iOS 26.0, *)) {
+        self.popupBar = [[QueuePopupBar alloc] initForTabAccessory];
+        self.popupAccessory = [[UITabAccessory alloc] initWithContentView:self.popupBar];
+    } else {
+        self.popupBar = [[QueuePopupBar alloc] initWithFrame:CGRectZero];
+        self.popupBar.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:self.popupBar];
+        [self installPopupBarConstraintsIfReady];
+    }
     __weak typeof(self) weakSelf = self;
     self.popupBar.onTap = ^{ [weakSelf showQueueReview]; };
-    [self.view addSubview:self.popupBar];
-
-    [self installPopupBarConstraintsIfReady];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(queueDidChange:)
@@ -178,7 +185,7 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
     [super viewDidLayoutSubviews];
     [self installPopupBarConstraintsIfReady];
     [self updatePopupBarBottomOffset];
-    [self.view bringSubviewToFront:self.popupBar];
+    if (self.popupBar.superview == self.view) [self.view bringSubviewToFront:self.popupBar];
 }
 
 - (void)dealloc
@@ -198,6 +205,7 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
 
 - (void)installPopupBarConstraintsIfReady
 {
+    if (@available(iOS 26.0, *)) return;
     if (self.popupBarConstraints.count > 0) return;
 
     self.popupBarBottomConstraint =
@@ -265,16 +273,34 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
 - (void)queueDidChange:(NSNotification *)note
 {
     [self updatePopupBarBottomOffset];
-    [self.view bringSubviewToFront:self.popupBar];
+    if (self.popupBar.superview == self.view) [self.view bringSubviewToFront:self.popupBar];
+    if (!self.queueSheet.presentingViewController &&
+        (![self queueSheetIsRunning] ||
+         ([note.name isEqualToString:kSettingsActionsDidCompleteNotification] && !settings_run_in_flight()))) {
+        self.queueSheet = nil;
+    }
     [self refreshChildInsetsAnimated:YES];
     if ([note.name isEqualToString:kSettingsActionsDidCompleteNotification]) {
         [self updateSourcesBadge];
+        // The bar looks at the queue once more then, too.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self refreshChildInsetsAnimated:YES];
+        });
     }
 }
 
 - (void)refreshChildInsetsAnimated:(BOOL)animated
 {
-    BOOL visible = !self.popupBar.suppressed && [PackageQueue sharedQueue].pendingCount > 0;
+    // A run whose sheet was closed can be opened again from there.
+    BOOL running = [self queueSheetIsRunning];
+    BOOL visible = !self.popupBar.suppressed && ([PackageQueue sharedQueue].pendingCount > 0 || running);
+    self.popupBar.running = running;
+    if (@available(iOS 26.0, *)) {
+        // The system makes room for an accessory itself.
+        if (!self.popupAccessory || visible == (self.bottomAccessory != nil)) return;
+        [self setBottomAccessory:visible ? self.popupAccessory : nil animated:animated];
+        return;
+    }
     UIEdgeInsets insets = UIEdgeInsetsZero;
     if (visible) {
         insets.bottom = kPopupHeight + kPopupGap + kPopupPadding;
@@ -374,19 +400,34 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
     }
 }
 
+// The bar opens into a sheet with the queue, and the run goes on in that sheet.
+// Closed during a run, the same sheet comes back.
 - (void)showQueueReview
 {
-    UIViewController *selected = self.selectedViewController;
-    UINavigationController *nav = [selected isKindOfClass:UINavigationController.class]
-        ? (UINavigationController *)selected
-        : selected.navigationController;
-    if (!nav) return;
+    if (self.presentedViewController) return;
+    if (![self queueSheetIsRunning]) {
+        UINavigationController *sheet =
+            [[UINavigationController alloc] initWithNavigationBarClass:CYNavigationBar.class toolbarClass:nil];
+        sheet.viewControllers = @[[[QueueReviewViewController alloc] init]];
+        sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+        if (@available(iOS 18.0, *)) {
+            __weak typeof(self) weakSelf = self;
+            sheet.preferredTransition = [UIViewControllerTransition zoomWithOptions:nil
+                sourceViewProvider:^UIView *(UIZoomTransitionSourceViewProviderContext *context) {
+                    UIView *bar = weakSelf.popupBar;
+                    return bar.window ? bar : nil;
+                }];
+        }
+        self.queueSheet = sheet;
+    }
+    [self presentViewController:self.queueSheet animated:YES completion:nil];
+}
 
-    // Don't re-push if it's already on top.
-    if ([nav.topViewController isKindOfClass:QueueReviewViewController.class]) return;
-
-    QueueReviewViewController *review = [[QueueReviewViewController alloc] init];
-    [nav pushViewController:review animated:YES];
+- (BOOL)queueSheetIsRunning
+{
+    UIViewController *top = self.queueSheet.topViewController;
+    return [top isKindOfClass:InstallProgressViewController.class] &&
+           !((InstallProgressViewController *)top).completed;
 }
 
 @end

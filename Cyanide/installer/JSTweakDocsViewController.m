@@ -4,6 +4,7 @@
 //
 
 #import "JSTweakDocsViewController.h"
+#import "../Localization/CyanideLanguage.h"
 
 @implementation JSTweakDocsViewController
 
@@ -409,7 +410,7 @@
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
     ps.lineSpacing = 2.5;
     b.attributedText = [[NSAttributedString alloc]
-        initWithString:body attributes:@{
+        initWithString:CyanideLocalized(body) attributes:@{
             NSFontAttributeName: [UIFont fontWithName:@"Menlo" size:12.5] ?: [UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightRegular],
             NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
             NSParagraphStyleAttributeName: ps,

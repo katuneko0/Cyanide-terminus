@@ -4,6 +4,7 @@
 //
 
 #import "AppDecryptProgressViewController.h"
+#import "Localization/CyanideLanguage.h"
 
 enum { kStepCount = AppDecryptPhaseDisconnect + 1 };
 
@@ -220,7 +221,7 @@ static UILabel *adp_label(UIFontTextStyle style, UIFontWeight weight, UIColor *c
 {
     if (self.ended) return;
     NSInteger s = (NSInteger)-self.started.timeIntervalSinceNow;
-    self.footerLabel.text = [NSString stringWithFormat:@"%ld:%02ld · Keep Cyanide open until it's done.", (long)(s / 60), (long)(s % 60)];
+    self.footerLabel.text = [NSString stringWithFormat:CyanideLocalized(@"%ld:%02ld · Keep Cyanide open until it's done."), (long)(s / 60), (long)(s % 60)];
 }
 
 - (void)setStep:(NSInteger)i symbol:(NSString *)symbol color:(UIColor *)color spinning:(BOOL)spinning state:(NSString *)state
@@ -313,7 +314,7 @@ static UILabel *adp_label(UIFontTextStyle style, UIFontWeight weight, UIColor *c
 - (void)failWithMessage:(NSString *)message
 {
     if (self.ended) return;
-    [self endWithTitle:[NSString stringWithFormat:@"%@ Wasn't Decrypted", self.appName] message:message
+    [self endWithTitle:[NSString stringWithFormat:CyanideLocalized(@"%@ Wasn't Decrypted"), self.appName] message:message
                 symbol:@"exclamationmark.triangle.fill" color:UIColor.systemOrangeColor];
     [self setStep:self.phase symbol:@"xmark.circle.fill" color:UIColor.systemRedColor spinning:NO state:@"failed"];
     __weak typeof(self) weakSelf = self;

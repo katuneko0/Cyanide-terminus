@@ -249,7 +249,7 @@
 		<string>Appliquer les modifications ?</string>
 		<key>Apply Installer changes right away</key>
 		<string>Appliquer immédiatement les changements de l’installateur</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>Appliquer la durée de l’écran verrouillé</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>Appliquer uniquement ce tweak maintenant ? Le reste de la file d’attente reste inchangé.</string>
@@ -675,7 +675,7 @@
 		<string>Service de localisation activé</string>
 		<key>Location Simulator</key>
 		<string>Simulateur de localisation</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>Durée de l’écran verrouillé</string>
 		<key>Log</key>
 		<string>Journal</string>

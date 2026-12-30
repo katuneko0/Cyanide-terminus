@@ -53,6 +53,8 @@ NSString *repotweaks_native_enabled_key(NSString *repoURL, NSString *tweakId);
 void repotweaks_note_source_removed_by_user(NSString *repoURL);
 
 bool repotweaks_stop_in_session(void);
+bool repotweaks_has_active_timers(void);
+void repotweaks_request_stop(void);
 
 typedef NS_ENUM(NSInteger, RepoTweaksRefreshStatus) {
     RepoTweaksRefreshStatusFailure = 0,

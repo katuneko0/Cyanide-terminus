@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "same A14 kernelcache as iPhone13,2/13,3 / 24A446; target profile and PID-hash-only RemoteCall shared; ANE plan from target.m (subtype 4); Experimental opt-in, not run on hardware",
+  "status": "same A14 kernelcache as iPhone13,2/13,3 / 24A446; target profile and PID-hash-only RemoteCall shared; ANE plan from target.m (subtype 4); a tester ran Disable App Library with Cyanide Beta 7 (issue #269)",
   "machine": "iPhone13,1",
   "build": "24A446",
   "device": "iPhone 12 mini",
@@ -29,7 +29,7 @@
     "zero_h18_template"
   ],
   "remotecall": "KRWDuoRemoteCallTarget24A446H13Phone13_3 (same kernelcache as iPhone13,2/13,3)",
-  "runtime_validated": false,
+  "runtime_validated": true,
   "kernel_sha256": "76e0da7892f11a1ff7265cf217306c1211434682a2f398f6bfd7a042d7611fd4",
   "firmware": {
     "ipsw_sha256": "ba3e8168d49cbb3bc4a9fc459ccc08fce078be4b3490a96529a8902cfe3cabb9",

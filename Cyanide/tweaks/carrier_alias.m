@@ -337,7 +337,7 @@ static bool ca_read_native(const CATarget *t, const CarrierAliasRule *user, size
 }
 
 // The bundles' rules, then the user's (the last match wins). Retained, or 0.
-static uint64_t ca_build_rules_retained(const CarrierAliasNativeRule *native, size_t count,
+static uint64_t ca_build_rules_retained(const CATarget *t, const CarrierAliasNativeRule *native, size_t count,
                                         const CarrierAliasRule *user, size_t userCount)
 {
     uint64_t rules = r_msg2(r_class("NSMutableArray"), "alloc", 0, 0, 0, 0);
@@ -351,8 +351,20 @@ static uint64_t ca_build_rules_retained(const CarrierAliasNativeRule *native, si
     for (size_t i = 0; i < userCount && ok; i++) {
         ok = ca_add_rule(rules, user[i].carrier, user[i].shown, false, CA_KEY_OURS, "1");
     }
+    // A line whose real name has a line break needs a rule with that exact name.
+    size_t extra = 0;
+    for (int s = 0; s < CA_SLOTS && ok; s++) {
+        char raw[CARRIER_ALIAS_NAME_MAX] = {0};
+        uint64_t name = t->context[s] ? r_msg2(t->context[s], "cachedCTOperatorName", 0, 0, 0, 0) : 0;
+        if (!r_is_objc_ptr(name) || !r_read_nsstring(name, raw, sizeof(raw))) continue;
+        if (carrier_alias_find(user, userCount, raw)) continue;
+        const CarrierAliasRule *rule = carrier_alias_find_loose(user, userCount, raw);
+        if (!rule) continue;
+        ok = ca_add_rule(rules, raw, rule->shown, false, CA_KEY_OURS, "1");
+        extra++;
+    }
     if (!ok) { r_release(rules); return 0; }
-    printf("[CARRIER] %zu bundle rule(s) + %zu alias(es)\n", count, userCount);
+    printf("[CARRIER] %zu bundle rule(s) + %zu alias(es), %zu with a line break\n", count, userCount, extra);
     return rules;
 }
 
@@ -437,7 +449,7 @@ bool carrieralias_apply_in_session(NSArray *ruleList)
         return false;
     }
 
-    uint64_t rules = ca_build_rules_retained(native, nativeCount, user, userCount);
+    uint64_t rules = ca_build_rules_retained(&t, native, nativeCount, user, userCount);
     if (!rules) return false;
     bool ok = ca_set_images(&t, rules);
     r_release(rules);   // the contexts keep their own copies

@@ -8,7 +8,14 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
+// Dark by design: the screens that show it are set to the dark style. In the
+// light style its text is black, for the moment the Log tab still looks like
+// the tab before it (see LogViewController).
 @interface LogTextView : UITextView
+// Shows a saved log in place of the live one.
+- (void)showFileText:(NSString *)text;
+// Text in the color of any other text: that moment, in dark mode.
+- (void)setPlainText:(BOOL)plain;
 @end
 
 // "2026-12-19 10:22:05 UTC, binary 1A2B…" — when the IPA was packaged (from

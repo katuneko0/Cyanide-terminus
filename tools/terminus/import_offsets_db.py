@@ -4,8 +4,9 @@
 Copies profiles/terminus/device_profiles/<machine>-<build>.json for iPhone
 builds of iOS 27.0 to 27.2.1 that Cyanide does not have yet into
 tools/terminus/device_profiles/, marked as candidates with their source.
-Profiles Cyanide already has are never overwritten. iPads and iOS 27.3 are
-left out (iPad support is a separate workstream; 27.3 closes the bug).
+Profiles Cyanide already has are never overwritten. The three iPad targets
+listed in Terminus PR #66 (iPad14,5/24A446, iPad16,1/24B156 and iPad17,1/
+24B156) are imported too; other iPads and iOS 27.3 are left out.
 
 usage: import_offsets_db.py <path to ios-offsets-db checkout> [--dry-run]
 Then run gen_kernel_manifest.py to refresh the identity manifest.
@@ -22,9 +23,18 @@ DB_LARA = "profiles/lara"
 BUILD_RE = re.compile(r"^24(?:A5|B5)\d{3}[a-z]|^24A43[57]$|^24A446$|^24B119$|^24B156$")
 MACHINE_RE = re.compile(r"^iPhone(1[2-9]),[1-9]$")
 
+# Exact iPad rows from Revealer-team/Terminus PR #66. Keep this list small:
+# other iPad models are still a separate workstream.
+IPAD_TARGETS = {
+    ("iPad14,5", "24A446"),
+    ("iPad16,1", "24B156"),
+    ("iPad17,1", "24B156"),
+}
+
 
 def keep(machine, build):
-    return bool(MACHINE_RE.match(machine) and BUILD_RE.match(build))
+    return bool((MACHINE_RE.match(machine) and BUILD_RE.match(build)) or
+                (machine, build) in IPAD_TARGETS)
 
 
 def lara_plan(root, machine, build):

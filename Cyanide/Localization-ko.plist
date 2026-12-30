@@ -249,7 +249,7 @@
 		<string>변경 사항을 적용할까요?</string>
 		<key>Apply Installer changes right away</key>
 		<string>설치 프로그램 변경 사항 즉시 적용</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>잠금 화면 표시 시간 적용</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>이 트윅만 지금 적용할까요? 대기열의 나머지는 그대로 유지됩니다.</string>
@@ -677,7 +677,7 @@
 		<string>위치 서비스 켜짐</string>
 		<key>Location Simulator</key>
 		<string>위치 시뮬레이터</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>잠금 화면 표시 시간</string>
 		<key>Log</key>
 		<string>로그</string>

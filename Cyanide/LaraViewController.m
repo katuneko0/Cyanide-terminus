@@ -18,6 +18,7 @@
 #import "tweaks/font_overwrite.h"
 #import "FileBrowserViewController.h"
 #import "LogTextView.h"
+#import "Localization/CyanideLanguage.h"
 #import <errno.h>
 #import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -27,7 +28,7 @@ static NSString * const kLaraCredit = @"Ported from lara by rooootdev.";
 typedef struct { int mode; const char *title; } LaraHUDMode;
 static const LaraHUDMode kLaraHUDModes[] = {
     { -1, "Off" }, { 0, "Basic" }, { 1, "Backdrops" }, { 2, "Particles" }, { 3, "Full" },
-    { 5, "Power" }, { 7, "EDR" }, { 8, "Glitches" }, { 9, "GPU Time" }, { 10, "Memory Bandwidth" },
+    { 5, "Power Usage" }, { 7, "EDR" }, { 8, "Glitches" }, { 9, "GPU Time" }, { 10, "Memory Bandwidth" },
 };
 static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraHUDModes[0]);
 
@@ -123,7 +124,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
     for (FontOWTarget t = 0; t < FontOWTargetCount; t++) {
         unsigned long long max = fontow_target_size(t);
         if (!max) continue;
-        NSString *title = [NSString stringWithFormat:@"%@ (up to %@)", fontow_target_title(t),
+        NSString *title = [NSString stringWithFormat:CyanideLocalized(@"%@ (up to %@)"), CyanideLocalized(fontow_target_title(t)),
                            [NSByteCountFormatter stringFromByteCount:(long long)max countStyle:NSByteCountFormatterCountStyleFile]];
         UIAlertAction *a = [UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
             [weakSelf fontsRun:YES target:t font:fontPath];
@@ -150,8 +151,8 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
         me.status = outcome ?: (ok ? nil : @"It didn't work. Check the log.");
         if (ok && me.view.window)
             settings_present_respring_prompt(me, @"Respring Now?",
-                [NSString stringWithFormat:@"SpringBoard loads the %@ again after a respring. If it keeps crashing afterwards, force-restart the device: the original font comes back.",
-                 fontow_target_title(target).lowercaseString]);
+                [NSString stringWithFormat:CyanideLocalized(@"SpringBoard loads the %@ again after a respring. If it keeps crashing afterwards, force-restart the device: the original font comes back."),
+                 CyanideLocalized(fontow_target_title(target)).lowercaseString]);
     }];
 }
 
@@ -229,8 +230,8 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 NSString *sbxErr = nil;
                 opened = terminus_sbx_escape(&sbxErr);
                 if (!opened)
-                    error = [NSString stringWithFormat:@"Could not open Wallet cards: %@",
-                             sbxErr ?: @"file access was denied."];
+                    error = [NSString stringWithFormat:CyanideLocalized(@"Could not open Wallet cards: %@"),
+                             CyanideLocalized(sbxErr ?: @"file access was denied.")];
             }
             NSString *listErr = nil;
             NSArray *cards = opened ? lara_wallet_cards(&listErr) : nil;
@@ -497,14 +498,14 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
-    if (self.tool == LaraToolFonts) return section == 0 ? @"Your Fonts" : @"System Fonts";
+    if (self.tool == LaraToolFonts) return CyanideLocalized(section == 0 ? @"Your Fonts" : @"System Fonts");
     if (self.tool == LaraToolSpringBoard) {
         const SBMatItem *item = [self sbItemForSection:section];
-        return item ? @(item->title) : nil;
+        return item ? CyanideLocalized(@(item->title)) : nil;
     }
     if (section != 1 || !self.jitApps.count) return nil;
-    if (self.tool == LaraToolAppLimit) return @"Sideloaded Apps";
-    if (self.tool == LaraToolDecrypt) return @"App Store Apps";
+    if (self.tool == LaraToolAppLimit) return CyanideLocalized(@"Sideloaded Apps");
+    if (self.tool == LaraToolDecrypt) return CyanideLocalized(@"App Store Apps");
     return nil;
 }
 
@@ -545,9 +546,9 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
             break;
     }
     NSMutableArray *parts = [NSMutableArray array];
-    if (self.status) [parts addObject:self.status];
-    [parts addObject:about];
-    [parts addObject:kLaraCredit];
+    if (self.status) [parts addObject:CyanideLocalized(self.status)];
+    [parts addObject:CyanideLocalized(about)];
+    [parts addObject:CyanideLocalized(kLaraCredit)];
     return [parts componentsJoinedByString:@"\n\n"];
 }
 
@@ -560,21 +561,21 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
     switch (self.tool) {
         case LaraToolPerformanceHUD: {
             LaraHUDMode m = kLaraHUDModes[indexPath.row];
-            c.text = [NSString stringWithUTF8String:m.title];
+            c.text = CyanideLocalized([NSString stringWithUTF8String:m.title]);
             if (m.mode == self.hudMode) cell.accessoryType = UITableViewCellAccessoryCheckmark;
             break;
         }
         case LaraToolDebugOverlay:
-            c.text = @"Enable Debug Overlay";
+            c.text = CyanideLocalized(@"Enable Debug Overlay");
             c.textProperties.color = self.busy ? UIColor.secondaryLabelColor : UIColor.systemBlueColor;
             break;
         case LaraToolUpsideDown:
-            c.text = @"Enable Upside Down";
+            c.text = CyanideLocalized(@"Enable Upside Down");
             c.textProperties.color = self.busy ? UIColor.secondaryLabelColor : UIColor.systemBlueColor;
             break;
         case LaraToolFonts: {
             if (indexPath.section == 0 && indexPath.row == (NSInteger)self.fonts.count) {
-                c.text = @"Import Font…";
+                c.text = CyanideLocalized(@"Import Font…");
                 c.image = [UIImage systemImageNamed:@"plus.circle.fill"];
                 c.textProperties.color = self.busy ? UIColor.secondaryLabelColor : UIColor.systemBlueColor;
                 break;
@@ -592,17 +593,17 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
             }
             FontOWTarget t = (FontOWTarget)indexPath.row;
             bool replaced = fontow_is_replaced(t);
-            c.text = fontow_target_title(t);
-            c.secondaryText = !fontow_target_size(t) ? @"Not on this iOS version"
-                            : replaced ? @"Replaced — tap to restore the original" : @"Original";
+            c.text = CyanideLocalized(fontow_target_title(t));
+            c.secondaryText = CyanideLocalized(!fontow_target_size(t) ? @"Not on this iOS version"
+                            : replaced ? @"Replaced — tap to restore the original" : @"Original");
             c.secondaryTextProperties.color = replaced ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
             if (!replaced) cell.selectionStyle = UITableViewCellSelectionStyleNone;
             break;
         }
         case LaraToolSpringBoard: {
             if (indexPath.section == 0 && indexPath.row == 2) {
-                c.text = @"Apply with Tweaks";
-                c.secondaryText = @"Applies this look in every Apply Tweaks run too, e.g. after a respring.";
+                c.text = CyanideLocalized(@"Apply with Tweaks");
+                c.secondaryText = CyanideLocalized(@"Applies this look in every Apply Tweaks run too, e.g. after a respring.");
                 c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
                 UISwitch *sw = [UISwitch new];
                 sw.on = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsSBToolsWithTweaks];
@@ -612,7 +613,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 break;
             }
             if (indexPath.section == 0) {
-                c.text = indexPath.row == 0 ? @"Apply" : @"Reset All";
+                c.text = CyanideLocalized(indexPath.row == 0 ? @"Apply" : @"Reset All");
                 c.textProperties.color = self.busy ? UIColor.secondaryLabelColor
                                        : indexPath.row == 0 ? UIColor.systemBlueColor : UIColor.systemRedColor;
                 break;
@@ -639,7 +640,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 return cell;
             }
             if (indexPath.row == 1) {
-                c.text = @"Tint";
+                c.text = CyanideLocalized(@"Tint");
                 UIColorWell *well = [UIColorWell new];
                 well.supportsAlpha = YES;
                 well.selectedColor = [self sbColorFor:item];
@@ -648,7 +649,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 [well sizeToFit];
                 cell.accessoryView = well;
             } else {
-                c.text = @"Blur";
+                c.text = CyanideLocalized(@"Blur");
                 c.secondaryText = [NSString stringWithFormat:@"%.0f", [self sbBlurFor:item]];
                 c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
                 UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 180, 30)];
@@ -663,8 +664,8 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
         }
         case LaraToolHiddenSettings: {
             const LaraPrefToggle *t = &lara_pref_toggles()[indexPath.row];
-            c.text = [NSString stringWithUTF8String:t->title];
-            c.secondaryText = [NSString stringWithUTF8String:t->detail];
+            c.text = CyanideLocalized([NSString stringWithUTF8String:t->title]);
+            c.secondaryText = CyanideLocalized([NSString stringWithUTF8String:t->detail]);
             c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
             UISwitch *sw = [UISwitch new];
             NSNumber *state = self.prefStates[@(indexPath.row)];
@@ -681,9 +682,9 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 NSUInteger n = 0;
                 for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:app_decrypt_output_dir() error:nil])
                     if ([f.pathExtension isEqualToString:@"ipa"]) n++;
-                c.text = @"Decrypted IPAs";
-                c.secondaryText = n ? [NSString stringWithFormat:@"%lu IPA%@ — open to share or delete", (unsigned long)n, n == 1 ? @"" : @"s"]
-                                    : @"None yet";
+                c.text = CyanideLocalized(@"Decrypted IPAs");
+                c.secondaryText = CyanideLocalized(n ? [NSString stringWithFormat:@"%lu IPA%@ — open to share or delete", (unsigned long)n, n == 1 ? @"" : @"s"]
+                                    : @"None yet");
                 c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
                 c.image = [UIImage systemImageNamed:@"shippingbox.fill"];
                 cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -701,7 +702,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
         case LaraToolCards: {
             NSDictionary *card = self.jitApps[indexPath.row];
             c.text = card[@"name"];
-            c.secondaryText = [card[@"hasBackup"] boolValue] ? @"Custom image — tap to change or restore" : @"Original image";
+            c.secondaryText = CyanideLocalized([card[@"hasBackup"] boolValue] ? @"Custom image — tap to change or restore" : @"Original image");
             c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
             c.image = card[@"preview"] ?: [UIImage systemImageNamed:@"creditcard"];
             c.imageProperties.maximumSize = CGSizeMake(64, 41);
@@ -711,15 +712,15 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
         case LaraToolAppLimit: {
             if (indexPath.section == 0) {
                 NSUInteger marked = [self markedAppCount];
-                c.text = marked ? [NSString stringWithFormat:@"Remove Limit Marks (%lu)", (unsigned long)marked]
-                                : @"No App Counts Toward the Limit";
+                c.text = CyanideLocalized(marked ? [NSString stringWithFormat:@"Remove Limit Marks (%lu)", (unsigned long)marked]
+                                : @"No App Counts Toward the Limit");
                 c.textProperties.color = (marked && !self.busy) ? UIColor.systemBlueColor : UIColor.secondaryLabelColor;
                 break;
             }
             NSDictionary *app = self.jitApps[indexPath.row];
             int marked = [app[@"marked"] intValue];
             c.text = app[@"name"];
-            c.secondaryText = marked == 1 ? @"Counts toward the limit" : marked == 0 ? @"Not counted" : @"Unknown";
+            c.secondaryText = CyanideLocalized(marked == 1 ? @"Counts toward the limit" : marked == 0 ? @"Not counted" : @"Unknown");
             c.secondaryTextProperties.color = marked == 1 ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
             c.image = app[@"icon"] ?: [UIImage systemImageNamed:@"app.dashed"];
             c.imageProperties.maximumSize = CGSizeMake(36, 36);
@@ -918,8 +919,8 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
         [me.tableView reloadData];
         if (!ipa) { [sheet failWithMessage:failure]; return; }
         NSString *path = ipa;
-        NSString *summary = [NSString stringWithFormat:@"%@ is saved in Decrypted IPAs.%@%@", ipa.lastPathComponent,
-                             customBundleID.length ? [NSString stringWithFormat:@"\n\nCustom bundle ID: %@. Re-sign the IPA with a profile for that ID before installing.", customBundleID] : @"",
+        NSString *summary = [NSString stringWithFormat:CyanideLocalized(@"%@ is saved in Decrypted IPAs.%@%@"), ipa.lastPathComponent,
+                             customBundleID.length ? [NSString stringWithFormat:CyanideLocalized(@"\n\nCustom bundle ID: %@. Re-sign the IPA with a profile for that ID before installing."), customBundleID] : @"",
                              error.length ? [@"\n\n" stringByAppendingString:error] : @""];
         [sheet finishWithMessage:summary onShare:^(UIViewController *presenter, UIView *source) {
             filebrowser_share_file(presenter, path, NO, nil, source, nil);
@@ -1032,8 +1033,8 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 [me listJITApps];
                 me.status = done == paths.count
                     ? [NSString stringWithFormat:@"Removed the mark from %lu app%@.", (unsigned long)done, done == 1 ? @"" : @"s"]
-                    : [NSString stringWithFormat:@"Removed %lu of %lu: %@", (unsigned long)done, (unsigned long)paths.count,
-                                                 lastError ?: @"see the log"];
+                    : [NSString stringWithFormat:CyanideLocalized(@"Removed %lu of %lu: %@"), (unsigned long)done, (unsigned long)paths.count,
+                                                 CyanideLocalized(lastError ?: @"see the log")];
             });
         });
     };

@@ -4,6 +4,7 @@
 //
 
 #import "CarrierAliasViewController.h"
+#import "Localization/CyanideLanguage.h"
 #import "tweaks/carrier_alias.h"
 
 typedef NS_ENUM(NSInteger, CASection) { CASectionNames, CASectionAdd, CASectionCount };
@@ -120,15 +121,15 @@ typedef NS_ENUM(NSInteger, CASection) { CASectionNames, CASectionAdd, CASectionC
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
-    return section == CASectionNames && self.carriers.count ? @"Carriers" : nil;
+    return section == CASectionNames && self.carriers.count ? CyanideLocalized(@"Carriers") : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
     if (section != CASectionAdd) return nil;
     return carrieralias_seen_carriers().count
-        ? @"Tap a carrier to rename it. Run Cyanide to apply the changes."
-        : @"Turn Carrier Alias on and run Cyanide once to find your carriers, or add one by name.";
+        ? CyanideLocalized(@"Tap a carrier to rename it. Run Cyanide to apply the changes.")
+        : CyanideLocalized(@"Turn Carrier Alias on and run Cyanide once to find your carriers, or add one by name.");
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
@@ -140,8 +141,11 @@ typedef NS_ENUM(NSInteger, CASection) { CASectionNames, CASectionAdd, CASectionC
         return cell;
     }
     NSString *carrier = self.carriers[indexPath.row];
-    cell.textLabel.text = carrier;
-    cell.detailTextLabel.text = [self shownNameFor:carrier] ?: @"Real name";
+    NSString *shown = [self shownNameFor:carrier] ?: CyanideLocalized(@"Real name");
+    CyanideDisplayVerbatim(^{
+        cell.textLabel.text = carrier;
+        cell.detailTextLabel.text = shown;
+    });
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }

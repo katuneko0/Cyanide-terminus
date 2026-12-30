@@ -249,7 +249,7 @@
 		<string>Použít změny?</string>
 		<key>Apply Installer changes right away</key>
 		<string>Použít změny instalátoru ihned</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>Použít dobu zobrazení zamykací obrazovky</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>Použít teď jen tento tweak? Zbytek fronty zůstane beze změny.</string>
@@ -675,7 +675,7 @@
 		<string>Služby určení polohy zapnuty</string>
 		<key>Location Simulator</key>
 		<string>Simulátor polohy</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>Doba zobrazení zamykací obrazovky</string>
 		<key>Log</key>
 		<string>Protokol</string>

@@ -16,7 +16,7 @@ def method(name):
 
 tweaks, one_time, system = method("allTweakBundleRows"), method("allOneTimeBundleRows"), method("allSystemBundleRowsUnfiltered")
 for section, title in {
-    "SectionLockScreenDuration": "Lock Screen Duration",
+    "SectionLockScreenDuration": "Lock Screen Timeout",
     "SectionAutomationBanners": "Automation Banners",
     "SectionPasscodeTheme": "Passcode Style",
     "SectionOTA": "OTA Updates",

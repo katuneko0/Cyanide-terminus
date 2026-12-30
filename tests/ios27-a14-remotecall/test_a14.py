@@ -63,14 +63,15 @@ def main():
     assert set(actual) == set(expected)
 
     gate = BACK[BACK.index('// iPhone 12 (iPhone13,2) and iPhone 12 Pro'):
-                BACK.index('// Experimental, not admitted here: iPhone 12 mini')]
+                BACK.index('// Experimental, not admitted here: every iPhone 12')]
     assert '"iPhone13,2"' in gate and '"iPhone13,3"' in gate and '"24A446"' in gate
     assert "TerminusSelfTest" not in gate
     old = re.search(r'static BOOL RCIsOldKernelVALayout\(void\) \{(.*?)^\}', DUO, re.S | re.M)
     assert old and TARGET in old.group(1)
     derive = re.search(r'static void RCDeriveProcTaskOffset\(uint64_t proc\) \{(.*?)\n\}', DUO, re.S)
     assert derive and TARGET in derive.group(1)
-    assert '"iPhone13,1"' not in gate and '"iPhone13,4"' not in gate
+    # Same kernelcache; testers ran tweaks on both with Beta 7 (#269, #88, #228).
+    assert '"iPhone13,1"' in gate and '"iPhone13,4"' in gate and '"24B' not in gate
     assert 'strncmp(profile, "iphone13,", 9) == 0' in KUTILS
     # The untested pairs are offered behind the Experimental opt-in: a carrier
     # plan, a final build in range, and a profile row.

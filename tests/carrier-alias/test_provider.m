@@ -171,6 +171,28 @@ int main(void)
         expect("bundle renames after eSIM swap", @"Carrier One", @"Brand B");
         carrieralias_stop_in_session();
 
+        // Issue 289: a carrier name that ends with a line break
+        bundle(1, @[]); bundle(2, @[]);
+        name(1, @"Mobile Vikings\n"); name(2, @"Mobile Vikings 5G");
+        NSArray *vikings = @[rule(@"Mobile Vikings\n", @"123"), rule(@"Carrier Two", @"Beta")];
+        check("line break", carrieralias_apply_in_session(vikings));
+        expect("line break renamed, longer name kept", @"123", @"Mobile Vikings 5G");
+        check("line break not offered", [carrieralias_seen_carriers().firstObject isEqual:@"Mobile Vikings"]);
+        name(1, @"Carrier Two"); name(2, @"Mobile Vikings\n");
+        expect("line break after eSIM swap", @"Beta", @"123");
+        name(1, @"Mobile Vikings");
+        expect("same carrier without line break", @"123", @"123");
+        name(1, @"Mobile Vikings\n");
+        check("line break edited", carrieralias_apply_in_session(@[rule(@"Mobile Vikings", @"456")]));
+        expect("line break follows an edit", @"456", @"456");
+        carrieralias_stop_in_session();
+        expect("line break restored", @"Mobile Vikings\n", @"Mobile Vikings\n");
+        bundle(1, @[@{@"CarrierName": @"NetA", @"StatusBarCarrierName": @"Mobile Vikings\n"}]);
+        name(1, @"NetA"); name(2, @"Carrier Two");
+        carrieralias_apply_in_session(vikings);
+        expect("bundle rename with a line break", @"123", @"Beta");
+        carrieralias_stop_in_session();
+
         // Same reported name, two brands: must refuse, not guess.
         bundle(1, @[@{@"CarrierName": @"Net", @"StatusBarCarrierName": @"Carrier One"}]);
         bundle(2, @[@{@"CarrierName": @"Net", @"StatusBarCarrierName": @"Carrier Two"}]);

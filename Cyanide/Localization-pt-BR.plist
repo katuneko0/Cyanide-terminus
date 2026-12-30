@@ -249,7 +249,7 @@
 		<string>Aplicar alterações?</string>
 		<key>Apply Installer changes right away</key>
 		<string>Aplicar imediatamente as alterações do instalador</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>Aplicar duração da tela bloqueada</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>Aplicar somente este tweak agora? O restante da fila continua como está.</string>
@@ -677,7 +677,7 @@
 		<string>Serviços de Localização ativados</string>
 		<key>Location Simulator</key>
 		<string>Simulador de localização</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>Duração da tela bloqueada</string>
 		<key>Log</key>
 		<string>Registro</string>

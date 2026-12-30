@@ -7,7 +7,6 @@
 #import "CleanerViewController.h"
 #import "FBAppContainers.h"
 #import "SettingsViewController.h"
-#import "Localization/CyanideLanguage.h"
 #import "FileBrowserViewController.h"
 #import "LogTextView.h"
 #import "installer/MainTabBarController.h"
@@ -16,6 +15,7 @@
 #import "kexploit/terminus_sbx.h"
 #import "kexploit/vnode.h"
 #import "utils/file_access.h"
+#import "Localization/CyanideLanguage.h"
 #import <sys/stat.h>
 #import <errno.h>
 #import <unistd.h>
@@ -1247,8 +1247,8 @@ static BOOL cleaner_intro_accepted(void)
     UIAction *selectLarge = [UIAction actionWithTitle:@"Select Large Caches (50 MB+)"
                                                 image:[UIImage systemImageNamed:@"externaldrive.badge.checkmark"]
                                            identifier:nil handler:^(UIAction *x) { [weakSelf selectLargeCaches:nil]; }];
-    selectLarge.subtitle = large ? [NSString stringWithFormat:@"%lu app%@", (unsigned long)large, large == 1 ? @"" : @"s"]
-                                 : @"None this large";
+    selectLarge.subtitle = CyanideLocalized(large ? [NSString stringWithFormat:@"%lu app%@", (unsigned long)large, large == 1 ? @"" : @"s"]
+                                 : @"None this large");
     if (busy || !self.processListAvailable || large == 0) selectLarge.attributes = UIMenuElementAttributesDisabled;
     UIAction *folders = [UIAction actionWithTitle:@"Review Folders" image:[UIImage systemImageNamed:@"folder"]
                                        identifier:nil handler:^(UIAction *x) { [weakSelf showSelectedFolders:nil]; }];
@@ -1786,16 +1786,16 @@ static BOOL cleaner_intro_accepted(void)
     BOOL anyCustom = NO;
     for (CYCleanerItem *item in self.items) if (item.selected && item.customRelative) anyCustom = YES;
     NSMutableString *message = [NSMutableString stringWithFormat:
-        anyCustom ? @"Remove the selected data (%@ in logical file sizes)? Apart from the items you added, documents, settings and app data are not touched."
-                  : @"Remove the selected disposable data (%@ in logical file sizes)? Documents, settings and app data are not touched.",
+        CyanideLocalized(anyCustom ? @"Remove the selected data (%@ in logical file sizes)? Apart from the items you added, documents, settings and app data are not touched."
+                  : @"Remove the selected disposable data (%@ in logical file sizes)? Documents, settings and app data are not touched."),
         cleaner_bytes([self selectedBytes])];
     NSUInteger customCount = 0;
     for (CYCleanerItem *item in self.items) if (item.selected && item.customRelative) customCount++;
     if (appCount > customCount)
-        [message appendFormat:@" %lu app cache/temp folder%@.", (unsigned long)(appCount - customCount), appCount - customCount == 1 ? @"" : @"s"];
+        [message appendString:CyanideLocalized([NSString stringWithFormat:@" %lu app cache/temp folder%@.", (unsigned long)(appCount - customCount), appCount - customCount == 1 ? @"" : @"s"])];
     if (customCount > 0) {
-        [message appendFormat:@" %lu item%@ you added (folders are emptied, files deleted; anything the app keeps there, like drafts, is lost):",
-         (unsigned long)customCount, customCount == 1 ? @"" : @"s"];
+        [message appendString:CyanideLocalized([NSString stringWithFormat:@" %lu item%@ you added (folders are emptied, files deleted; anything the app keeps there, like drafts, is lost):",
+         (unsigned long)customCount, customCount == 1 ? @"" : @"s"])];
         // Name them: these are not caches, and one marked "Select
         // Automatically" may have been selected by the scan, not by hand.
         static const NSUInteger kMaxNamed = 6;
@@ -1803,7 +1803,7 @@ static BOOL cleaner_intro_accepted(void)
         for (CYCleanerItem *item in self.items) {
             if (!item.selected || !item.customRelative) continue;
             if (named == kMaxNamed) {
-                [message appendFormat:@"\n… and %lu more", (unsigned long)(customCount - named)];
+                [message appendString:CyanideLocalized([NSString stringWithFormat:@"\n… and %lu more", (unsigned long)(customCount - named)])];
                 break;
             }
             [message appendFormat:@"\n• %@: %@ (%@)", item.name ?: @"App", item.customRelative, cleaner_bytes(item.totalBytes)];
@@ -1811,12 +1811,12 @@ static BOOL cleaner_intro_accepted(void)
         }
         [message appendString:@"\n"];
     }
-    if (logsSelected) [message appendString:@" CrashReporter logs."];
-    [message appendString:@" Apps may need to redownload content."];
+    if (logsSelected) [message appendString:CyanideLocalized(@" CrashReporter logs.")];
+    [message appendString:CyanideLocalized(@" Apps may need to redownload content.")];
     if (cleaner_system_only())
-        [message setString:@"All crash logs Cyanide can reach are deleted and can't be recovered. "
+        [message setString:CyanideLocalized(@"All crash logs Cyanide can reach are deleted and can't be recovered. "
                            @"If you want to report a crash or a restart, save its log first. "
-                           @"Apps, documents and settings are not touched."];
+                           @"Apps, documents and settings are not touched.")];
     UIAlertController *confirm = [UIAlertController alertControllerWithTitle:cleaner_system_only() ? @"Delete Crash Logs?" : @"Clean Caches?"
                                                                      message:message
                                                               preferredStyle:UIAlertControllerStyleAlert];
@@ -2120,27 +2120,27 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
                     self.sectionCacheValid = NO;  // everything moves to Not Checked
                 }
                 NSMutableString *result = [NSMutableString stringWithFormat:
-                    @"Removed %@ (logical size).", cleaner_bytes(freed)];
+                    CyanideLocalized(@"Removed %@ (logical size)."), cleaner_bytes(freed)];
                 if (cleanedApps > 0)
-                    [result appendFormat:@" %lu app%@ cleaned.", (unsigned long)cleanedApps,
-                     cleanedApps == 1 ? @"" : @"s"];
-                if (cleanedLogs) [result appendString:@" Crash logs removed."];
+                    [result appendString:CyanideLocalized([NSString stringWithFormat:@" %lu app%@ cleaned.", (unsigned long)cleanedApps,
+                     cleanedApps == 1 ? @"" : @"s"])];
+                if (cleanedLogs) [result appendString:CyanideLocalized(@" Crash logs removed.")];
                 if (skippedActive > 0)
-                    [result appendFormat:@" Skipped %lu active app%@.", (unsigned long)skippedActive,
-                     skippedActive == 1 ? @"" : @"s"];
+                    [result appendString:CyanideLocalized([NSString stringWithFormat:@" Skipped %lu active app%@.", (unsigned long)skippedActive,
+                     skippedActive == 1 ? @"" : @"s"])];
                 if (skippedChanged > 0)
-                    [result appendFormat:@" Skipped %lu app%@ that changed since the scan; rescan to clean.",
-                     (unsigned long)skippedChanged, skippedChanged == 1 ? @"" : @"s"];
+                    [result appendString:CyanideLocalized([NSString stringWithFormat:@" Skipped %lu app%@ that changed since the scan; rescan to clean.",
+                     (unsigned long)skippedChanged, skippedChanged == 1 ? @"" : @"s"])];
                 if (failedItems > 0)
-                    [result appendFormat:@" Some files in %lu item%@ could not be removed.",
-                     (unsigned long)failedItems, failedItems == 1 ? @"" : @"s"];
+                    [result appendString:CyanideLocalized([NSString stringWithFormat:@" Some files in %lu item%@ could not be removed.",
+                     (unsigned long)failedItems, failedItems == 1 ? @"" : @"s"])];
                 if (interrupted)
-                    [result appendString:@" Cleaning stopped at a safety limit or background expiration; results are partial."];
+                    [result appendString:CyanideLocalized(@" Cleaning stopped at a safety limit or background expiration; results are partial.")];
                 if (processUnavailable)
-                    [result appendString:@" Stopped: active-app detection was unavailable; remaining roots were not cleaned."];
+                    [result appendString:CyanideLocalized(@" Stopped: active-app detection was unavailable; remaining roots were not cleaned.")];
                 // Users read a refill minutes later as "it didn't work".
                 if (freed > 0 && !cleaner_system_only())
-                    [result appendString:@" Apps rebuild their caches as you use them, so some of this space will be used again."];
+                    [result appendString:CyanideLocalized(@" Apps rebuild their caches as you use them, so some of this space will be used again.")];
                 self.resultText = result;
                 NSMutableDictionary<NSString *, CYCleanerItem *> *results = [NSMutableDictionary dictionary];
                 CYCleanerItem *logsResult = nil;
@@ -2193,15 +2193,15 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
-    if (section == CYCleanerSectionWQFiles) return cleaner_system_only() ? @"App Caches" : nil;
-    if (section == CYCleanerSectionLogs && cleaner_system_only() && [self itemsInSection:section].count) return @"System Files";
+    if (section == CYCleanerSectionWQFiles) return cleaner_system_only() ? CyanideLocalized(@"App Caches") : nil;
+    if (section == CYCleanerSectionLogs && cleaner_system_only() && [self itemsInSection:section].count) return CyanideLocalized(@"System Files");
     NSUInteger count = section == CYCleanerSectionSummary ? 0 : [self itemsInSection:section].count;
     if (!count) return nil;
     switch ((CYCleanerSection)section) {
-        case CYCleanerSectionApps:   return [NSString stringWithFormat:@"Apps (%lu)", (unsigned long)count];
-        case CYCleanerSectionCustom: return [NSString stringWithFormat:@"Added by You (%lu)", (unsigned long)count];
-        case CYCleanerSectionSystem: return [NSString stringWithFormat:@"Built-in Apps (%lu)", (unsigned long)count];
-        case CYCleanerSectionLogs:   return [NSString stringWithFormat:@"Crash Logs (%lu)", (unsigned long)count];
+        case CYCleanerSectionApps:   return CyanideLocalized([NSString stringWithFormat:@"Apps (%lu)", (unsigned long)count]);
+        case CYCleanerSectionCustom: return CyanideLocalized([NSString stringWithFormat:@"Added by You (%lu)", (unsigned long)count]);
+        case CYCleanerSectionSystem: return CyanideLocalized([NSString stringWithFormat:@"Built-in Apps (%lu)", (unsigned long)count]);
+        case CYCleanerSectionLogs:   return CyanideLocalized([NSString stringWithFormat:@"Crash Logs (%lu)", (unsigned long)count]);
         default: return nil;
     }
 }
@@ -2213,7 +2213,7 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
     NSUInteger count = [self itemsInSection:section].count;
     if (!count) return nil;
     UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-    cfg.title = [NSString stringWithFormat:@"%@ (%lu)", self.processListAvailable ? @"Skipped — In Use" : @"Not Checked",
+    cfg.title = [NSString stringWithFormat:CyanideLocalized(@"%@ (%lu)"), CyanideLocalized(self.processListAvailable ? @"Skipped — In Use" : @"Not Checked"),
                  (unsigned long)count];
     cfg.image = [UIImage systemImageNamed:self.skippedExpanded ? @"chevron.down" : @"chevron.right"];
     cfg.imagePlacement = NSDirectionalRectEdgeTrailing;
@@ -2260,25 +2260,25 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
 {
     if (cleaner_system_only()) {
         if (section == CYCleanerSectionLogs && [self itemsInSection:section].count)
-            return @"Some folders can only be read with kernel access, so there may be more than shown. "
-                   @"Keep the logs if you want to report a crash or a restart.";
+            return CyanideLocalized(@"Some folders can only be read with kernel access, so there may be more than shown. "
+                   @"Keep the logs if you want to report a crash or a restart.");
         if (section == CYCleanerSectionWQFiles)
-            return @"To clean app caches on iOS 27, use WQ Files. It's a separate app from the same developer "
-                   @"and doesn't need kernel access.";
+            return CyanideLocalized(@"To clean app caches on iOS 27, use WQ Files. It's a separate app from the same developer "
+                   @"and doesn't need kernel access.");
         return nil;
     }
     // Right under the card, where it's seen: how the list works.
     if (section == CYCleanerSectionSummary)
         return !self.loading && self.items.count
-            ? @"Tap an app or Crash Logs to select or deselect it. Touch and hold an app to open its cache folders in the File Browser."
+            ? CyanideLocalized(@"Tap an app or Crash Logs to select or deselect it. Touch and hold an app to open its cache folders in the File Browser.")
             : nil;
     if (section == CYCleanerSectionCustom && [self itemsInSection:section].count)
-        return @"Folders and files you added from the File Browser (touch and hold one there → Add to Cache Cleaner). "
+        return CyanideLocalized(@"Folders and files you added from the File Browser (touch and hold one there → Add to Cache Cleaner). "
                @"A folder is emptied, a file deleted. Those set to Select Automatically are selected like caches; "
-               @"the others only by hand. Touch and hold one here to change that or remove it from this list.";
+               @"the others only by hand. Touch and hold one here to change that or remove it from this list.");
     if (section != CYCleanerSectionSkipped) return nil;
-    return @"Only Library/Caches and tmp contents, plus the optional CrashReporter folders, are removed. "
-           @"Documents, settings and app data are not touched. Active-app checks are best-effort; built-in apps and Crash Logs are not selected by default.";
+    return CyanideLocalized(@"Only Library/Caches and tmp contents, plus the optional CrashReporter folders, are removed. "
+           @"Documents, settings and app data are not touched. Active-app checks are best-effort; built-in apps and Crash Logs are not selected by default.");
 }
 
 - (void)configureSummary:(CYCleanerSummaryCell *)cell
@@ -2341,11 +2341,11 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
     cell.bar.progress = total ? (float)((double)selected / (double)total) : 0;
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     if (self.resultText) [lines addObject:self.resultText];
-    [lines addObject:[NSString stringWithFormat:@"%@ selected in %lu item%@", cleaner_bytes(selected),
-                      (unsigned long)[self selectedCount], [self selectedCount] == 1 ? @"" : @"s"]];
-    [lines addObject:@"Logical file sizes, not guaranteed recovered storage."];
+    [lines addObject:CyanideLocalized([NSString stringWithFormat:@"%@ selected in %lu item%@", cleaner_bytes(selected),
+                      (unsigned long)[self selectedCount], [self selectedCount] == 1 ? @"" : @"s"])];
+    [lines addObject:CyanideLocalized(@"Logical file sizes, not guaranteed recovered storage.")];
     if (!self.processListAvailable && !cleaner_system_only())
-        [lines addObject:@"Kernel access is unavailable, so apps in use can't be detected and nothing can be cleaned."];
+        [lines addObject:CyanideLocalized(@"Kernel access is unavailable, so apps in use can't be detected and nothing can be cleaned.")];
     cell.statusLabel.text = [lines componentsJoinedByString:@"\n"];
 }
 
@@ -2378,20 +2378,20 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
     if (item.isCrashLogs) {
         cell.iconView.image = [UIImage systemImageNamed:@"doc.text.magnifyingglass"];
         cell.iconView.tintColor = UIColor.systemOrangeColor;
-        cell.detailLabel.text = [NSString stringWithFormat:@"%lu crash log file%@ · CrashReporter",
-                                 (unsigned long)item.fileCount, item.fileCount == 1 ? @"" : @"s"];
-        if (item.incomplete) cell.detailLabel.text = [cell.detailLabel.text stringByAppendingString:@" · incomplete scan"];
+        cell.detailLabel.text = CyanideLocalized([NSString stringWithFormat:@"%lu crash log file%@ · CrashReporter",
+                                 (unsigned long)item.fileCount, item.fileCount == 1 ? @"" : @"s"]);
+        if (item.incomplete) cell.detailLabel.text = [cell.detailLabel.text stringByAppendingString:CyanideLocalized(@" · incomplete scan")];
     } else if (item.customRelative) {
         NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:item.customRelative];
-        if (item.active) [parts addObject:@"in use"];
-        else if (item.incomplete) [parts addObject:@"incomplete scan"];
+        if (item.active) [parts addObject:CyanideLocalized(@"in use")];
+        else if (item.incomplete) [parts addObject:CyanideLocalized(@"incomplete scan")];
         cell.detailLabel.text = [parts componentsJoinedByString:@" · "];
     } else {
         NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        if (item.cacheBytes > 0) [parts addObject:[NSString stringWithFormat:@"%@ cache", cleaner_bytes(item.cacheBytes)]];
-        if (item.tempBytes > 0) [parts addObject:[NSString stringWithFormat:@"%@ temp", cleaner_bytes(item.tempBytes)]];
-        if (item.active) [parts addObject:@"in use"];
-        else if (item.incomplete) [parts addObject:@"incomplete scan"];
+        if (item.cacheBytes > 0) [parts addObject:[NSString stringWithFormat:CyanideLocalized(@"%@ cache"), cleaner_bytes(item.cacheBytes)]];
+        if (item.tempBytes > 0) [parts addObject:[NSString stringWithFormat:CyanideLocalized(@"%@ temp"), cleaner_bytes(item.tempBytes)]];
+        if (item.active) [parts addObject:CyanideLocalized(@"in use")];
+        else if (item.incomplete) [parts addObject:CyanideLocalized(@"incomplete scan")];
         cell.detailLabel.text = [parts componentsJoinedByString:@" · "];
     }
     cell.sizeLabel.text = item.incomplete ? [@"≥ " stringByAppendingString:cleaner_bytes(item.totalBytes)]
@@ -2544,7 +2544,7 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
     (void)tableView;
-    return self.items[section].name;
+    return CyanideLocalized(self.items[section].name);
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath

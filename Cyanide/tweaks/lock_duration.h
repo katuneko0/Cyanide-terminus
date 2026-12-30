@@ -2,7 +2,7 @@
 //  lock_duration.h
 //  Cyanide
 //
-//  Lock Screen Duration on iOS 27: one value in com.apple.springboard,
+//  Lock Screen Timeout on iOS 27: one value in com.apple.springboard,
 //  saved through iOS's settings service. No SpringBoard session, so it also
 //  works on phones where that session can't open.
 //

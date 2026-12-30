@@ -8,6 +8,7 @@
 #import "AppPickerViewController.h"
 #import "FBAppContainers.h"
 #import "SettingsViewController.h"
+#import "Localization/CyanideLanguage.h"
 
 @interface CYPickerApp : NSObject
 @property (nonatomic, copy) NSString *bundleID;
@@ -197,9 +198,9 @@ typedef NS_ENUM(NSInteger, CYPickerSection) {
 {
     if (self.rows[section].count == 0) return nil;
     switch ((CYPickerSection)section) {
-        case CYPickerSectionMissing: return @"Selected, not installed";
-        case CYPickerSectionUser:    return @"Apps";
-        case CYPickerSectionSystem:  return @"System apps";
+        case CYPickerSectionMissing: return CyanideLocalized(@"Selected, not installed");
+        case CYPickerSectionUser:    return CyanideLocalized(@"Apps");
+        case CYPickerSectionSystem:  return CyanideLocalized(@"System apps");
         default: return nil;
     }
 }
@@ -208,14 +209,14 @@ typedef NS_ENUM(NSInteger, CYPickerSection) {
 {
     // Status first (loading / no access), else the caller's note, at the end.
     if (section != CYPickerSectionCount - 1) return nil;
-    if (self.status.length) return self.status;
+    if (self.status.length) return CyanideLocalized(self.status);
     NSUInteger count = self.selected.count;
     if (!self.allowsMultipleSelection) {
-        NSString *current = count ? [NSString stringWithFormat:@"Selected: %@", self.selected.firstObject] : @"No app selected.";
-        return self.footer.length ? [NSString stringWithFormat:@"%@\n\n%@", current, self.footer] : current;
+        NSString *current = CyanideLocalized(count ? [NSString stringWithFormat:@"Selected: %@", self.selected.firstObject] : @"No app selected.");
+        return self.footer.length ? [NSString stringWithFormat:@"%@\n\n%@", current, CyanideLocalized(self.footer)] : current;
     }
-    NSString *picked = count == 1 ? @"1 app selected." : [NSString stringWithFormat:@"%lu apps selected.", (unsigned long)count];
-    return self.footer.length ? [NSString stringWithFormat:@"%@\n\n%@", picked, self.footer] : picked;
+    NSString *picked = CyanideLocalized(count == 1 ? @"1 app selected." : [NSString stringWithFormat:@"%lu apps selected.", (unsigned long)count]);
+    return self.footer.length ? [NSString stringWithFormat:@"%@\n\n%@", picked, CyanideLocalized(self.footer)] : picked;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
@@ -224,7 +225,7 @@ typedef NS_ENUM(NSInteger, CYPickerSection) {
     CYPickerApp *app = self.rows[indexPath.section][indexPath.row];
     UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
     config.text = app.name;
-    config.secondaryText = app.installed ? app.bundleID : @"Not installed";
+    config.secondaryText = app.installed ? app.bundleID : CyanideLocalized(@"Not installed");
     config.secondaryTextProperties.color = UIColor.secondaryLabelColor;
     config.image = app.icon ?: [UIImage systemImageNamed:app.installed ? @"app" : @"questionmark.app"];
     config.imageProperties.maximumSize = CGSizeMake(32, 32);

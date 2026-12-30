@@ -13,7 +13,7 @@ def fn(sig):
     i = M.index("\n" + sig); return M[i:M.index("\n}\n", i) + 3]
 assert "isDescendantOfView" not in re.sub(r"//.*", "", fn("static bool ds_set_dock_background_hidden(bool hidden)"))
 code = fn("static uint64_t ds_root_folder_view(void)") + fn("static uint64_t ds_dock_view(void)") + fn("static void ds_log_dock_parents(uint64_t icons, uint64_t glass)") + \
-       fn("static void ds_update_dock_view(uint64_t dock)") + fn("static bool ds_replace_dock_glass_view(uint64_t dock, uint64_t glass, uint64_t icons)") + fn("static bool ds_set_dock_background_hidden(bool hidden)") + \
+       fn("static void ds_update_dock_view(uint64_t dock)") + fn("static bool ds_replace_dock_glass_view(uint64_t dock, uint64_t glass, uint64_t icons)") + "static int ds_floating_docks(uint64_t *d, int n) { return 0; } static bool ds_set_floating_docks_background_hidden(const uint64_t *d, int n, bool h) { return false; }" + fn("static bool ds_set_dock_background_hidden(bool hidden)") + \
        fn("bool darksword_tweak_hide_dock_background_in_session(void)")
 STUB = r'''
 #import <Foundation/Foundation.h>

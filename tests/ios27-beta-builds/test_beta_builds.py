@@ -33,8 +33,10 @@ assert "!" + ONLY in body(backend, "bool terminus_backend_springboard_session_su
 assert "!" + ONLY in body("kexploit/terminus_a13_legacy.m", "bool TerminusA13LegacyDevice(void) {")
 start = body("TaskRop/RemoteCall.m", "int init_remote_call(const char* process, bool useMigFilterBypass) {")
 assert start.index(ONLY) < start.index("TerminusA13LegacyDevice()") < start.index("remote_call_inflight_begin")
-home = body("installer/HomeViewController.m", "- (void)viewDidAppear:(BOOL)animated")
-assert "if ([self showBetaNoticeIfNeeded]) return;" in home
+HOME = "installer/HomeViewController.m"   # after What's New, or right away without it
+assert "if ([self showBetaNoticeIfNeeded]) return;" in body(HOME, "- (void)makeOffers\n{")
+assert "if (![self showWhatsNewIfNeeded]) [self makeOffers];" in body(HOME, "- (void)viewDidAppear:(BOOL)animated")
+assert "whatsNew.onClose = ^{ [weakSelf makeOffers]; };" in body(HOME, "- (BOOL)showWhatsNewIfNeeded\n{")
 backend_all = (CY / "kexploit/terminus_backend.m").read_text()
 assert "if (terminus_backend_file_tools_only())\n        return TerminusSupportBetaFilesOnly;" in backend_all
 assert "beta: files only" in (CY / "kexploit/terminus_prober.m").read_text()

@@ -10,6 +10,7 @@
 #import "PackageQueue.h"
 #import "../SettingsViewController.h"
 #import "../tweaks/RepoTweaks.h"
+#import "../Localization/CyanideLanguage.h"
 
 static NSString * const kPkgCellID    = @"PkgCell";
 static NSString * const kSearchCellID = @"SearchPkgCell";
@@ -97,7 +98,7 @@ static NSString * const kSearchCellID = @"SearchPkgCell";
                                                  style:UIBarButtonItemStylePlain
                                                 target:self
                                                 action:@selector(reapplyAppliedTweaks)];
-            item.accessibilityLabel = @"Re-apply tweaks";
+            item.accessibilityLabel = CyanideLocalized(@"Re-apply tweaks");
             self.navigationItem.rightBarButtonItem = item;
         }
     } else {
@@ -153,6 +154,8 @@ static NSString * const kSearchCellID = @"SearchPkgCell";
     NSMutableArray *out = [NSMutableArray array];
     for (Package *p in self.allPackagesSorted) {
         if ([p.name rangeOfString:q options:opt].location != NSNotFound ||
+            [CyanideLocalized(p.name) rangeOfString:q options:opt].location != NSNotFound ||
+            [CyanideLocalized(p.shortDescription) rangeOfString:q options:opt].location != NSNotFound ||
             [p.shortDescription rangeOfString:q options:opt].location != NSNotFound ||
             [p.category rangeOfString:q options:opt].location != NSNotFound) {
             [out addObject:p];
@@ -209,23 +212,23 @@ static NSString * const kSearchCellID = @"SearchPkgCell";
     config.imageProperties.reservedLayoutSize = CGSizeMake(32.0, 32.0);
     config.imageProperties.maximumSize = CGSizeMake(32.0, 32.0);
     config.imageToTextPadding = 12.0;
-    config.text = pkg.name;
+    config.text = CyanideLocalized(pkg.name);
     config.textProperties.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
     if (disabledForInstall) config.textProperties.color = UIColor.secondaryLabelColor;
 
     if (unsupported && installed && pkg.shortDescription.length > 0) {
-        config.secondaryText = [NSString stringWithFormat:@"Installed, unsupported here · %@ · %@",
-                                pkg.installDisabledReason,
-                                pkg.shortDescription];
+        config.secondaryText = [NSString stringWithFormat:CyanideLocalized(@"Installed, unsupported here · %@ · %@"),
+                                CyanideLocalized(pkg.installDisabledReason),
+                                CyanideLocalized(pkg.shortDescription)];
     } else if (unsupported && installed) {
-        config.secondaryText = [NSString stringWithFormat:@"Installed, unsupported here · %@",
-                                pkg.installDisabledReason];
+        config.secondaryText = [NSString stringWithFormat:CyanideLocalized(@"Installed, unsupported here · %@"),
+                                CyanideLocalized(pkg.installDisabledReason)];
     } else if (unsupported && pkg.shortDescription.length > 0) {
-        config.secondaryText = [NSString stringWithFormat:@"%@ · %@", pkg.installDisabledReason, pkg.shortDescription];
+        config.secondaryText = [NSString stringWithFormat:@"%@ · %@", CyanideLocalized(pkg.installDisabledReason), CyanideLocalized(pkg.shortDescription)];
     } else if (unsupported) {
-        config.secondaryText = pkg.installDisabledReason;
+        config.secondaryText = CyanideLocalized(pkg.installDisabledReason);
     } else {
-        config.secondaryText = pkg.shortDescription;
+        config.secondaryText = CyanideLocalized(pkg.shortDescription);
     }
     config.secondaryTextProperties.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightRegular];
     config.secondaryTextProperties.color = unsupported

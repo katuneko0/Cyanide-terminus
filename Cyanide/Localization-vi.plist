@@ -249,7 +249,7 @@
 		<string>Áp dụng thay đổi?</string>
 		<key>Apply Installer changes right away</key>
 		<string>Áp dụng ngay thay đổi của trình cài đặt</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>Áp dụng thời lượng màn hình khóa</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>Chỉ áp dụng tinh chỉnh này ngay bây giờ? Phần còn lại của hàng đợi được giữ nguyên.</string>
@@ -677,7 +677,7 @@
 		<string>Dịch vụ định vị đã bật</string>
 		<key>Location Simulator</key>
 		<string>Trình mô phỏng vị trí</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>Thời lượng màn hình khóa</string>
 		<key>Log</key>
 		<string>Nhật ký</string>

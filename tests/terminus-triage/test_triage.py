@@ -10,7 +10,8 @@ import triage_issues  # noqa: E402
 rows = gsm.load()
 by_pair = {(r["machine"], r["build"]): r for r in rows}
 for pair in [("iPad13,17", "24A437"), ("iPad13,17", "24A446"),
-             ("iPad16,1", "24B156"), ("iPhone19,4", "24B91034")]:
+             ("iPad14,5", "24A446"), ("iPad16,1", "24B156"),
+             ("iPad17,1", "24B156"), ("iPhone19,4", "24B91034")]:
     assert pair in by_pair, pair
 assert "iPad path isn't ported yet" not in (ROOT / "tools" / "terminus" / "triage_issues.py").read_text()
 
@@ -20,7 +21,9 @@ with tempfile.TemporaryDirectory() as tmp:
         ("iPad13,17", "24A437", "27.0", "supported"),
         ("iPad13,17", "24A446", "27.0.1", "supported"),
         ("iPhone19,4", "24B91034", "27.2.1", "supported"),
-        ("iPad16,1", "24B156", "27.2.1", "blocked"),
+        ("iPad14,5", "24A446", "27.0.1", "experimental"),
+        ("iPad16,1", "24B156", "27.2.1", "experimental"),
+        ("iPad17,1", "24B156", "27.2.1", "experimental"),
     ]
     for machine, build, ios, want in cases:
         issue = {"title": "[Device] test", "body": f"hw.machine : {machine}\nios : {ios} ({build})",

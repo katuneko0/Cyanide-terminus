@@ -6,6 +6,7 @@
 #import "themer.h"
 #import "remote_objc.h"
 #import "sb_walk.h"
+#import "sbcustomizer.h"
 #import "../map_app.h"
 #import "../TaskRop/RemoteCall.h"
 #import "../LogTextView.h"
@@ -972,17 +973,35 @@ static bool themer_pin_dynamic_overlay(uint64_t iconView, uint64_t image,
         bounds.w = width;
         bounds.h = width;
     }
-    if (viewLevel &&
-        r_responds_main(iiv, "frame")) {
-        struct { double x, y, w, h; } frame = {0.0, 0.0, 0.0, 0.0};
-        if (r_msg2_main_struct_ret(iiv, "frame",
-            &frame, sizeof(frame),
-            NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
-            frame.w > 1.0 && frame.h > 1.0) {
-            bounds.x = frame.x;
-            bounds.y = frame.y;
-            bounds.w = frame.w;
-            bounds.h = frame.h;
+    if (viewLevel) {
+        // The overlay is parented on iconView, but iiv.frame is expressed in
+        // iiv.superview's coordinates. Clock/Calendar use nested live view
+        // hierarchies where that superview is not at iconView's origin, so
+        // copying the raw frame puts the overlay visibly down-right (#244).
+        struct { double x, y, w, h; } converted = {0.0, 0.0, 0.0, 0.0};
+        uint64_t target = iconView;
+        if (r_responds_main(iiv, "convertRect:toView:") &&
+            r_msg2_main_struct_ret(iiv, "convertRect:toView:",
+                &converted, sizeof(converted),
+                &bounds, sizeof(bounds),
+                &target, sizeof(target),
+                NULL, 0, NULL, 0) &&
+            converted.w > 1.0 && converted.h > 1.0) {
+            bounds.x = converted.x;
+            bounds.y = converted.y;
+            bounds.w = converted.w;
+            bounds.h = converted.h;
+        } else if (r_responds_main(iiv, "frame")) {
+            struct { double x, y, w, h; } frame = {0.0, 0.0, 0.0, 0.0};
+            if (r_msg2_main_struct_ret(iiv, "frame",
+                &frame, sizeof(frame),
+                NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
+                frame.w > 1.0 && frame.h > 1.0) {
+                bounds.x = frame.x;
+                bounds.y = frame.y;
+                bounds.w = frame.w;
+                bounds.h = frame.h;
+            }
         }
     }
 
@@ -1461,11 +1480,37 @@ static int themer_push_image(uint64_t iconView, uint64_t image)
     return rung;
 }
 
+// Whether an icon view already shows what the theme wants, with the few reads
+// that tell. Clock and Calendar redraw themselves, so they are never "done".
+static bool themer_iconview_is_done(uint64_t iconView,
+                                    NSDictionary<NSString *, NSData *> *dataByBundle)
+{
+    uint64_t icon = r_msg2_main(iconView, "icon", 0, 0, 0, 0);
+    char bundle[128] = {0};
+    if (!r_is_objc_ptr(icon) || !themer_lookup_icon_bundle(icon, bundle, sizeof(bundle)) ||
+        themer_prefers_view_level_overlay(bundle)) return false;
+    if (!r_responds_main(iconView, "overrideImage")) return false;
+    uint64_t image = themer_lookup_cached(bundle);
+    uint64_t shown = r_msg2_main(iconView, "overrideImage", 0, 0, 0, 0);
+    if (!r_last_main_ok()) return false;
+    if (!image) {
+        // Not in the theme: right as long as no recycled image is left on it.
+        NSString *key = [NSString stringWithUTF8String:bundle];
+        return shown == 0 && key && !dataByBundle[key];
+    }
+    if (shown != image) return false;
+    uint64_t inner = themer_icon_image_view_for_iconview(iconView);
+    return inner && r_responds_main(inner, "displayedImage") &&
+           r_msg2_main(inner, "displayedImage", 0, 0, 0, 0) == image && r_last_main_ok();
+}
+
+// done: NULL = repaint every icon; otherwise skip and count the finished ones.
 static int themer_iter_iconviews(uint64_t listView,
                                  NSDictionary<NSString *, NSData *> *dataByBundle,
                                  uint64_t iconViewCls,
                                  int *rungHits,
-                                 int *misses)
+                                 int *misses,
+                                 int *done)
 {
     if (!r_is_objc_ptr(listView) || !r_is_objc_ptr(iconViewCls)) return 0;
 
@@ -1506,6 +1551,10 @@ static int themer_iter_iconviews(uint64_t listView,
     for (int i = 0; i < n; i++) {
         uint64_t v = ivs[i];
         if (!r_is_objc_ptr(v)) continue;
+        if (done && themer_iconview_is_done(v, dataByBundle)) {
+            (*done)++;
+            continue;
+        }
 
         char bundle[128] = {0};
         if (!themer_read_bundle_for_iconview(v, bundle, sizeof(bundle))) {
@@ -1686,13 +1735,13 @@ static int themer_repaint_cached_iconviews(uint64_t listView,
             ? r_msg2_main(iiv, "displayedImage", 0, 0, 0, 0) : 0;
         bool dynamicOverlay = themer_should_pin_dynamic_overlay(bundle, v);
         bool visiblePush = themer_should_push_visible_theme_icon(bundle);
-        if (!dynamicOverlay) themer_clear_visible_override(v);
         if (!force && !dynamicOverlay &&
             overrideRead == image && displayedRead == image) {
             themer_clear_dynamic_overlay(v);
             if (skips) (*skips)++;
             continue;
         }
+        if (!dynamicOverlay) themer_clear_visible_override(v);
         if (!dynamicOverlay) {
             themer_clear_dynamic_overlay(v);
             if (!visiblePush && !themer_needs_visible_push(bundle)) {
@@ -2128,7 +2177,7 @@ bool themer_repaint_visible_theme_views_in_session(void)
     int applied = 0;
     for (int i = 0; i < nlv; i++) {
         applied += themer_iter_iconviews(lvs[i], activeData, iconViewCls,
-                                         rungHits, &misses);
+                                         rungHits, &misses, NULL);
     }
 
     uint64_t elapsed = (themer_now_us() - startUS) / 1000ULL;
@@ -2141,6 +2190,39 @@ bool themer_repaint_visible_theme_views_in_session(void)
            (unsigned long)activeData.count,
            (unsigned long long)elapsed);
     return applied > 0;
+}
+
+bool themer_repaint_page_in_session(uint64_t pageListView)
+{
+    NSDictionary<NSString *, NSData *> *activeData = gThemerActiveThemeDataByBundle;
+    if (activeData.count == 0) return themer_repaint_visible_theme_views_in_session();
+
+    uint64_t startUS = themer_now_us();
+    uint64_t listViewCls = r_class("SBIconListView");
+    uint64_t iconViewCls = r_class("SBIconView");
+    if (!r_is_objc_ptr(listViewCls) || !r_is_objc_ptr(iconViewCls)) return false;
+    uint32_t prevSettle = r_settle_us(kThemerApplySettleUS);
+
+    enum { LV_CAP = 64 };
+    uint64_t lvs[LV_CAP];
+    int nlv = 0;
+    if (r_is_objc_ptr(pageListView)) {
+        themer_add_unique(lvs, &nlv, LV_CAP, pageListView);
+        themer_add_unique(lvs, &nlv, LV_CAP, sbcustomizer_dock_list_view());
+    } else {
+        nlv = sb_collect_views_in_windows_main(listViewCls, lvs, LV_CAP);
+    }
+
+    int rungHits[4] = {0};
+    int misses = 0, applied = 0, done = 0;
+    for (int i = 0; i < nlv; i++)
+        applied += themer_iter_iconviews(lvs[i], activeData, iconViewCls, rungHits, &misses, &done);
+    r_settle_us(prevSettle);
+    if (applied || misses)
+        printf("[THEMER] page repaint page=0x%llx lists=%d applied=%d done=%d misses=%d elapsed=%llums\n",
+               (unsigned long long)pageListView, nlv, applied, done, misses,
+               (unsigned long long)((themer_now_us() - startUS) / 1000ULL));
+    return applied > 0 || done > 0;
 }
 
 // Cached remote images belong to the theme bytes they were built from. When a
@@ -2183,9 +2265,8 @@ static int themer_drop_stale_cache_entries(NSDictionary<NSString *, NSData *> *p
 // Revert a model icon grafted by themer_graft_icon_model back to its original
 // class and drop the associated theme images. Only touches icons whose class is
 // one of our CNDThemed* subclasses.
-static bool themer_unthem_model_icon(const char *bundle)
+static bool themer_unthem_icon(uint64_t icon, const char *bundle)
 {
-    uint64_t icon = themer_lookup_model_icon_for_bundle(bundle);
     if (!r_is_objc_ptr(icon)) return false;
 
     uint64_t themedClass = r_dlsym_call(R_TIMEOUT, "object_getClass",
@@ -2236,6 +2317,11 @@ static bool themer_unthem_model_icon(const char *bundle)
     }
     (void)themer_notify_icon_image_changed(icon);
     return true;
+}
+
+static bool themer_unthem_model_icon(const char *bundle)
+{
+    return themer_unthem_icon(themer_lookup_model_icon_for_bundle(bundle), bundle);
 }
 
 // Bundles themed by the previous theme but absent from the new one.
@@ -2346,7 +2432,7 @@ bool themer_apply_data_in_session(NSDictionary<NSString *, NSData *> *imageDataB
     int applied = 0;
     for (int i = 0; i < nlv; i++) {
         applied += themer_iter_iconviews(lvs[i], imageDataByBundle, iconViewCls,
-                                         rungHits, &misses);
+                                         rungHits, &misses, NULL);
     }
 
     r_settle_us(prevSettle);
@@ -2499,6 +2585,68 @@ bool themer_apply_in_session(const char *themePath)
            (unsigned long)availableCount,
            (unsigned long)caseFallbacks);
     return themer_apply_data_in_session(dict);
+}
+
+static bool themer_icon_is_themed(uint64_t icon)
+{
+    if (!r_is_objc_ptr(icon)) return false;
+    char cls[160] = {0};
+    themer_read_class_name(icon, cls, sizeof(cls));
+    return strncmp(cls, "CNDThemed", 9) == 0;
+}
+
+bool themer_restore_stock_in_session(void)
+{
+    uint64_t startUS = themer_now_us();
+    uint64_t listViewCls = r_class("SBIconListView");
+    uint64_t iconViewCls = r_class("SBIconView");
+    if (!r_is_objc_ptr(listViewCls) || !r_is_objc_ptr(iconViewCls)) return false;
+    uint32_t prevSettle = r_settle_us(kThemerApplySettleUS);
+
+    // The icons themselves first: a view that is updated asks its icon.
+    int reverted = 0, left = 0, views = 0, cleared = 0;
+    for (int i = 0; i < gThemerCacheCount; i++)
+        if (themer_unthem_model_icon(gThemerCache[i].bundle)) reverted++;
+
+    enum { LV_CAP = 64, IV_CAP = 64 };
+    uint64_t lvs[LV_CAP], ivs[IV_CAP], purged = 0;
+    int nlv = sb_collect_views_in_windows_main(listViewCls, lvs, LV_CAP);
+    for (int l = 0; l < nlv; l++) {
+        int n = sb_collect_views_main(lvs[l], iconViewCls, ivs, IV_CAP);
+        for (int i = 0; i < n; i++) {
+            uint64_t v = ivs[i];
+            if (!r_is_objc_ptr(v)) continue;
+            views++;
+            // Also those themed before Cyanide was last opened.
+            uint64_t icon = r_msg2_main(v, "icon", 0, 0, 0, 0);
+            if (themer_icon_is_themed(icon)) {
+                if (themer_unthem_icon(icon, NULL)) reverted++; else left++;
+            }
+            // The cache all icon views share holds the theme's images as well.
+            uint64_t inner = themer_icon_image_view_for_iconview(v);
+            uint64_t cache = inner && r_responds_main(inner, "iconImageCache")
+                ? r_msg2_main(inner, "iconImageCache", 0, 0, 0, 0) : 0;
+            if (r_is_objc_ptr(cache) && cache != purged) {
+                purged = cache;
+                (void)themer_notify_icon_image_changed(cache);
+                if (r_responds_main(cache, "purgeAllCachedImages"))
+                    r_msg2_main(cache, "purgeAllCachedImages", 0, 0, 0, 0);
+            }
+            bool had = themer_clear_dynamic_overlay(v);
+            uint64_t shown = r_responds_main(v, "overrideImage")
+                ? r_msg2_main(v, "overrideImage", 0, 0, 0, 0) : 0;
+            if (shown && inner && r_responds_main(inner, "setShowsSquareCorners:"))
+                r_msg2_main(inner, "setShowsSquareCorners:", 0, 0, 0, 0);
+            if (themer_clear_visible_override(v) || had) cleared++;
+        }
+    }
+    r_settle_us(prevSettle);
+    printf("[THEMER] restore stock: icons=%d of %d left=%d views=%d cleared=%d cache=%d elapsed=%llums\n",
+           reverted, gThemerCacheCount, left, views, cleared, purged != 0,
+           (unsigned long long)((themer_now_us() - startUS) / 1000ULL));
+    if (left)
+        log_user("[SBL] Some icons keep their theme until you respring.\n");
+    return left == 0 && r_last_main_ok();
 }
 
 bool themer_stop_in_session(void)

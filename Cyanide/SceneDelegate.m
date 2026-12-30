@@ -330,6 +330,16 @@ static BOOL scene_is_power_url(NSURL *url) {
     }
 }
 
++ (BOOL)cy_hasRequest
+{
+    if (g_scene_intent_url) return YES;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        SceneDelegate *me = (SceneDelegate *)scene.delegate;
+        if ([me isKindOfClass:SceneDelegate.class] && (me.actionInProgress || me.pendingActionURL || me.quietCover)) return YES;
+    }
+    return NO;
+}
+
 // A request from the Control Center toggle (SetLocationServicesIntent, run
 // in this process via openAppWhenRun). Handled exactly like the matching
 // cyanide://location-services URL. Before any scene exists (cold launch)

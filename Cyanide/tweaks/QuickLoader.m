@@ -763,6 +763,21 @@ bool quickloader_run_js_string(NSString *jsCode) {
 // ==========================================
 // Teardown engine
 // ==========================================
+bool quickloader_has_active_timers(void) {
+    pthread_mutex_lock(&g_quickloader_queue_lock);
+    bool active = !g_quickloader_shutting_down && g_quickloader_timers.count > 0;
+    pthread_mutex_unlock(&g_quickloader_queue_lock);
+    return active;
+}
+
+void quickloader_request_stop(void) {
+    pthread_mutex_lock(&g_quickloader_queue_lock);
+    g_quickloader_shutting_down = 1;
+    NSArray *sources = quickloader_detach_timer_sources_locked(g_quickloader_timers);
+    pthread_mutex_unlock(&g_quickloader_queue_lock);
+    quickloader_cancel_timer_sources(sources);
+}
+
 bool quickloader_stop_in_session(void) {
     //Order timers to stop
     quickloader_set_shutting_down(YES);

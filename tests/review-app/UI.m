@@ -21,7 +21,7 @@ static NSUInteger liveLinks, refreshes, reads;
 @property CADisplayLink *displayLink;
 @property BOOL followTail;
 @end
-@implementation LogView
+@implementation LogView { BOOL _showsFile; }
 - (void)tick {}
 - (void)refreshLogTextForced:(BOOL)force { assert(force); refreshes++; }
 #include "window.inc"
@@ -78,6 +78,7 @@ static NSArray *catalog;
 
 int main(void) { @autoreleasepool {
     LogView *view = [LogView new];
+    view.followTail = YES;   // someone who scrolled up isn't pulled back down
     for (int i = 0; i < 5; i++) {
         view.window = [NSObject new];
         [view didMoveToWindow]; [view didMoveToWindow];

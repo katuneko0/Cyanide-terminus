@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "existing exact target profile; RemoteCall target added from the exact kernelcache; not hardware-tested",
+  "status": "existing exact target profile; RemoteCall target added from the exact kernelcache; a tester ran tweaks with Cyanide Beta 7 (issue #49)",
   "machine": "iPhone16,1",
   "build": "24B156",
   "device": "iPhone 15 Pro",
@@ -28,7 +28,7 @@
     "zero_template"
   ],
   "remotecall": "KRWDuoRemoteCallTarget24B156A17",
-  "runtime_validated": false,
+  "runtime_validated": true,
   "kernel_sha256": "0e72702415481c9b9c7b0a8c4fffe440790cc8e00abf2ce3b47b71723d284d10",
   "firmware": {
     "ipsw_sha256": "7888ca68b9a1607e24dd031498dcf804dd25c937016c255b93a4c4c2b2053903",

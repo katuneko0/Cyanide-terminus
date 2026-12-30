@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as t:
     code = "\n".join(l for l in code.split("\n") if not l.startswith('#import "'))
     code = code.replace("fcntl(fd, F_GETPROTECTIONCLASS)", "t_class(fd)")
     (t / "m.m").write_text(STUBS + code + MAIN, encoding="utf-8")
-    subprocess.run(["xcrun", "clang", "-Wno-everything", "-fobjc-arc", "-framework", "Foundation", t / "m.m", "-o", t / "crtest"], check=True)
+    subprocess.run(["xcrun", "clang", "-Wno-everything", "-fobjc-arc", "-framework", "Foundation", "-framework", "AVFoundation", t / "m.m", "-o", t / "crtest"], check=True)
 
     def run(**env):
         out = subprocess.run([t / "crtest", target], capture_output=True, text=True, check=True, env=env).stdout

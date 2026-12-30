@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lock Screen Duration reads its file first, and slow one-shot actions show progress until the result."""
+"""Lock Screen Timeout reads its file first, and slow one-shot actions show progress until the result."""
 import pathlib
 S = (pathlib.Path(__file__).resolve().parents[2] / "Cyanide/SettingsViewController.m").read_text()
 def body(sig):

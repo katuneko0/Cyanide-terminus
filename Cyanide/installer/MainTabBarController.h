@@ -2,8 +2,8 @@
 //  MainTabBarController.h
 //  Cyanide
 //
-//  Hosts the QueuePopupBar above the system tab bar and routes the tap to
-//  push the queue-review screen onto the active tab's nav stack.
+//  Hosts the QueuePopupBar above the system tab bar, and opens the queue in a
+//  sheet from it.
 //
 
 #import <UIKit/UIKit.h>

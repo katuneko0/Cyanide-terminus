@@ -5,12 +5,12 @@
 
 #import "InstallProgressViewController.h"
 #import "PackageQueue.h"
-#import "QueueReviewViewController.h"
+#import "CYIconBadge.h"
 #import "../SettingsViewController.h"
 #import "../LogTextView.h"
+#import "../LogColors.h"
 #import "../LogViewController.h"
 #import "../TaskRop/RemoteCall.h"
-#import <sys/utsname.h>
 
 @interface InstallProgressViewController ()
 @property (nonatomic, strong) UILabel *bannerLabel;
@@ -20,7 +20,9 @@
 @property (nonatomic, strong) UIBarButtonItem *hideOrDoneButton;
 @property (nonatomic, strong) UIButton *retryButton;
 @property (nonatomic, strong) NSLayoutConstraint *retryButtonWidth;
-@property (nonatomic, assign) BOOL completed;
+@property (nonatomic, strong) NSLayoutConstraint *logBelowBanner;
+@property (nonatomic, strong) NSLayoutConstraint *logBelowBar;
+@property (nonatomic, readwrite, assign) BOOL completed;
 @property (nonatomic, assign) BOOL needsRestart;
 @property (nonatomic, assign) BOOL needsReopen;
 @property (nonatomic, assign) BOOL didPromptForHideHomeBarRespring;
@@ -32,21 +34,14 @@
 {
     [super viewDidLoad];
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    UIColor *bg = [UIColor colorWithRed:0.04 green:0.05 blue:0.07 alpha:1.0];
-    self.view.backgroundColor = bg;
+    self.view.backgroundColor = log_background_color();
     self.title = @"Activity";
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.navigationItem.hidesBackButton = YES;
     self.modalInPresentation = NO;
 
-    self.bannerLabel = [[UILabel alloc] init];
+    self.bannerLabel = log_banner();
     self.bannerLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.bannerLabel.numberOfLines = 0;
-    self.bannerLabel.font = [UIFont monospacedSystemFontOfSize:11.5 weight:UIFontWeightRegular];
-    self.bannerLabel.textColor = [UIColor colorWithWhite:0.86 alpha:1.0];
-    self.bannerLabel.backgroundColor = [UIColor colorWithRed:0.06 green:0.07 blue:0.10 alpha:1.0];
-    self.bannerLabel.textAlignment = NSTextAlignmentLeft;
-    self.bannerLabel.attributedText = [self buildBannerText];
-    self.bannerLabel.layer.cornerRadius = 10;
-    self.bannerLabel.clipsToBounds = YES;
     [self.view addSubview:self.bannerLabel];
 
     UIView *separator = [[UIView alloc] init];
@@ -105,19 +100,22 @@
     self.retryButtonWidth = [self.retryButton.widthAnchor constraintEqualToConstant:0.0];
     self.retryButtonWidth.active = YES;
 
+    self.logBelowBanner = [separator.topAnchor constraintEqualToAnchor:self.bannerLabel.bottomAnchor constant:12];
+    self.logBelowBar = [separator.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor];
     [NSLayoutConstraint activateConstraints:@[
         [self.bannerLabel.topAnchor      constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
-        [self.bannerLabel.leadingAnchor  constraintEqualToAnchor:self.view.leadingAnchor constant:12],
-        [self.bannerLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
+        [self.bannerLabel.leadingAnchor  constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
+        [self.bannerLabel.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
 
-        [separator.topAnchor      constraintEqualToAnchor:self.bannerLabel.bottomAnchor constant:12],
         [separator.leadingAnchor  constraintEqualToAnchor:self.view.leadingAnchor],
         [separator.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [separator.heightAnchor   constraintEqualToConstant:0.5],
 
         [self.logView.topAnchor      constraintEqualToAnchor:separator.bottomAnchor],
-        [self.logView.leadingAnchor  constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.logView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        // Inside the safe area at the sides, or the log can be dragged sideways
+        // by its insets in landscape.
+        [self.logView.leadingAnchor  constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.logView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.logView.bottomAnchor   constraintEqualToAnchor:footer.topAnchor],
 
         [footer.leadingAnchor  constraintEqualToAnchor:self.view.leadingAnchor],
@@ -130,7 +128,7 @@
         [footerDivider.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor],
         [footerDivider.heightAnchor   constraintEqualToConstant:0.5],
 
-        [self.spinner.leadingAnchor      constraintEqualToAnchor:footer.leadingAnchor constant:20.0],
+        [self.spinner.leadingAnchor      constraintEqualToAnchor:footer.safeAreaLayoutGuide.leadingAnchor constant:20.0],
         [self.spinner.centerYAnchor      constraintEqualToAnchor:footer.safeAreaLayoutGuide.topAnchor constant:22.0],
         [self.statusLabel.leadingAnchor  constraintEqualToAnchor:self.spinner.trailingAnchor constant:12.0],
         [self.statusLabel.trailingAnchor constraintEqualToAnchor:self.retryButton.leadingAnchor constant:-8.0],
@@ -144,7 +142,7 @@
                                                              style:UIBarButtonItemStylePlain
                                                             target:self
                                                             action:@selector(didTapDone)];
-    self.navigationItem.rightBarButtonItem = self.hideOrDoneButton;
+    self.navigationItem.rightBarButtonItems = @[self.hideOrDoneButton, log_share_button(self)];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(didReceiveCompleteNotification:)
@@ -161,6 +159,11 @@
     [super viewWillLayoutSubviews];
     // The color of the blurred footer over this screen's background.
     log_use_dark_sheet(self, [UIColor colorWithRed:0.14 green:0.145 blue:0.157 alpha:1.0]);
+    // In landscape the banner would leave no room for the log.
+    BOOL low = self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact;
+    self.bannerLabel.hidden = low;
+    (low ? self.logBelowBanner : self.logBelowBar).active = NO;
+    (low ? self.logBelowBar : self.logBelowBanner).active = YES;
 }
 
 - (void)dealloc
@@ -178,6 +181,9 @@
 - (void)didReceiveCompleteNotification:(NSNotification *)note
 {
     if (self.completed) return;
+    // Another action can be refused, and say so, while this run goes on. The
+    // run's own notice comes when it is no longer in flight.
+    if (settings_run_in_flight()) return;
     self.completed = YES;
     [self.spinner stopAnimating];
     self.spinner.hidden = YES;
@@ -299,60 +305,18 @@
     });
 }
 
-- (NSAttributedString *)buildBannerText {
-    NSBundle *b = [NSBundle mainBundle];
-    NSDictionary *info = b.infoDictionary;
-    NSString *shortVer = info[@"CFBundleShortVersionString"] ?: @"?";
-    NSString *build = info[@"CFBundleVersion"] ?: @"?";
-
-    struct utsname u = {0};
-    const char *machine = "device";
-    if (uname(&u) == 0 && u.machine[0])
-        machine = u.machine;
-    NSString *ios = UIDevice.currentDevice.systemVersion ?: @"?";
-
-    NSString *banner = [NSString stringWithFormat:
-        @"     ╭───────────╮\n"
-        @"     │ ▄▄▄▄▄▄▄▄▄ │\n"
-        @"     ├───────────┤\n"
-        @"     │ ░░░░░░░░░ │   C Y A N I D E\n"
-        @"     │ ░░░ C ░░░ │   %@ (%@)\n"
-        @"     │ ░░░░░░░░░ │   %s • iOS %@\n"
-        @"     │ ░░░░░░░░░ │\n"
-        @"     ╰───────────╯",
-        shortVer, build, machine, ios];
-
-    NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
-    para.lineSpacing = 2.0;
-
-    return [[NSAttributedString alloc] initWithString:banner attributes:@{
-        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:11.5 weight:UIFontWeightRegular],
-        NSForegroundColorAttributeName: [UIColor colorWithWhite:0.86 alpha:1.0],
-        NSParagraphStyleAttributeName: para,
-    }];
-}
-
 - (void)didTapDone
 {
-    UIViewController *presenter = self.presentingViewController;
-    UINavigationController *nav = [presenter isKindOfClass:UINavigationController.class]
-        ? (UINavigationController *)presenter
-        : presenter.navigationController;
-    [self dismissViewControllerAnimated:YES completion:^{
-        if (!nav) return;
-        if (self.keepsQueueOpen && [PackageQueue sharedQueue].pendingCount > 0) return;
-        NSMutableArray<__kindof UIViewController *> *stack = [nav.viewControllers mutableCopy];
-        NSInteger removed = 0;
-        for (NSInteger i = (NSInteger)stack.count - 1; i >= 0; i--) {
-            if ([stack[i] isKindOfClass:QueueReviewViewController.class]) {
-                [stack removeObjectAtIndex:i];
-                removed++;
-            }
-        }
-        if (removed > 0) {
-            [nav setViewControllers:stack animated:YES];
-        }
-    }];
+    UINavigationController *nav = self.navigationController;
+    if (self.completed && nav.viewControllers.firstObject != self &&
+        self.keepsQueueOpen && [PackageQueue sharedQueue].pendingCount > 0) {
+        CYFadeToChanges(nav.view, ^{
+            log_restore_sheet(self);
+            [nav popViewControllerAnimated:NO];
+        }, nil);
+        return;
+    }
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 @end

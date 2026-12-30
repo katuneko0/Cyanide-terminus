@@ -249,7 +249,7 @@
 		<string>هل تريد تطبيق التغييرات؟</string>
 		<key>Apply Installer changes right away</key>
 		<string>تطبيق تغييرات المثبّت فورًا</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>تطبيق مدة عرض شاشة القفل</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>هل تريد تطبيق هذا التعديل فقط الآن؟ ستبقى بقية قائمة الانتظار كما هي.</string>
@@ -677,7 +677,7 @@
 		<string>خدمات الموقع قيد التشغيل</string>
 		<key>Location Simulator</key>
 		<string>محاكي الموقع</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>مدة عرض شاشة القفل</string>
 		<key>Log</key>
 		<string>السجل</string>

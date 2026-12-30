@@ -249,7 +249,7 @@
 		<string>Değişiklikler uygulansın mı?</string>
 		<key>Apply Installer changes right away</key>
 		<string>Yükleyici değişikliklerini hemen uygula</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>Kilit ekranı süresini uygula</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>Şimdi yalnızca bu tweak uygulansın mı? Kuyruğun geri kalanı olduğu gibi kalır.</string>
@@ -677,7 +677,7 @@
 		<string>Konum Servisleri açık</string>
 		<key>Location Simulator</key>
 		<string>Konum simülatörü</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>Kilit ekranı süresi</string>
 		<key>Log</key>
 		<string>Günlük</string>

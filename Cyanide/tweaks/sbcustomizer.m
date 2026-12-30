@@ -1077,6 +1077,20 @@ uint64_t sbcustomizer_current_page_token(void)
     return r_msg2_main(rootFolder, "currentIconListView", 0, 0, 0, 0);
 }
 
+uint64_t sbcustomizer_dock_list_view(void)
+{
+    uint64_t cls = r_class("SBIconController");
+    uint64_t iconCtrl = cls ? r_msg2(cls, "sharedInstance", 0, 0, 0, 0) : 0;
+    uint64_t mgr = r_is_objc_ptr(iconCtrl) ? try_msg0(iconCtrl, "iconManager") : 0;
+    uint64_t root = r_is_objc_ptr(mgr) ? try_msg0(mgr, "rootFolderController") : 0;
+    uint64_t rootView = r_is_objc_ptr(root) ? try_msg0(root, "rootFolderView") : 0;
+    uint64_t dock = r_is_objc_ptr(rootView) ? try_msg0(rootView, "dockListView") : 0;
+    if (r_is_objc_ptr(dock)) return dock;
+    uint64_t floating = r_is_objc_ptr(mgr) ? try_msg0(mgr, "floatingDockViewController") : 0;
+    dock = r_is_objc_ptr(floating) ? try_msg0(floating, "userIconListView") : 0;
+    return r_is_objc_ptr(dock) ? dock : 0;
+}
+
 static int patch_homescreen_list_models_v3(uint64_t mgr, int cols, int rows)
 {
     uint64_t rootFolder = try_msg0(mgr, "rootFolderController");

@@ -48,6 +48,7 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionAirDrop,
     SectionLiquidGlass,
     SectionCarrierAlias,
+    SectionCylinder,
     SectionCount,
 };
 
@@ -151,6 +152,8 @@ extern NSString * const kSettingsLockedPreviewsEnabled;
 extern NSString * const kSettingsSwitcherAutoCloseEnabled;
 extern NSString * const kSettingsCarrierAliasEnabled;
 extern NSString * const kSettingsCarrierAliasRules;
+extern NSString * const kSettingsCylinderEnabled;
+extern NSString * const kSettingsCylinderEffect;
 extern NSString * const kSettingsSwitcherAutoCloseBundles;
 // Launch Options: Installer toggles apply at once when kernel access is saved.
 extern NSString * const kSettingsInstallRightAway;
@@ -286,7 +289,7 @@ void settings_present_respring_prompt(UIViewController *host, NSString *title, N
 BOOL settings_apply_passcode_theme_now(BOOL apply);
 
 // Newest entry of the bundled changelog (keys "version", "date", "changes"),
-// or nil when the build carries none. The Home screen's What's New card.
+// or nil when the build carries none. For the What's New sheet.
 NSDictionary *settings_latest_changelog_entry(void);
 
 // The source reported when the values come from iOS's battery log.
@@ -459,9 +462,6 @@ BOOL settings_switcher_removal_pending(void);
 NSInteger settings_location_services_take_origin(NSString **bundleID);
 
 @interface SettingsViewController : UITableViewController
-
-// Root mode: expands the What's New section and scrolls to it.
-- (void)showWhatsNew;
 
 // Detail-mode init: renders a single underlying section (one tweak bundle).
 // Pass underlyingSection == NSIntegerMax for root-mode (default storyboard path).

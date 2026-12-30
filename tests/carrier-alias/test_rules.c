@@ -24,6 +24,23 @@ int main(void)
     assert(MERGE(conflict) == CARRIER_ALIAS_MERGE_CONFLICT && n == 1);
     assert(MERGE(b) == CARRIER_ALIAS_MERGE_OK && n == 2 && !strcmp(list[1].shown, "Brand B"));
     assert(MERGE(c) == CARRIER_ALIAS_MERGE_FULL && n == 2);
+
+    // Line breaks: SpringBoard tells "Name\n" and "Name" apart, the user can't.
+    assert(!carrier_alias_same_name("Carrier One\n", "Carrier One"));
+    assert(!carrier_alias_find(rules, 2, "Carrier One\n"));
+    assert(carrier_alias_find_loose(rules, 2, "Carrier One\n") == &rules[0]);
+    assert(carrier_alias_find_loose(rules, 2, "\r\nALPHA\t") == &rules[1]);
+    assert(!carrier_alias_find_loose(rules, 2, "Carrier One 5G\n"));
+    assert(!carrier_alias_find_loose(rules, 2, "\n") && !carrier_alias_find_loose(rules, 2, ""));
+    char longName[200];
+    memset(longName, 'x', sizeof(longName) - 1);
+    longName[sizeof(longName) - 1] = 0;
+    assert(!carrier_alias_find_loose(rules, 2, longName));
+    const CarrierAliasNativeRule from = { "Carrier One\n", "Something", "", false };
+    const CarrierAliasNativeRule to = { "Net D", "Alpha\n", "", false };
+    n = 0;
+    assert(MERGE(from) == CARRIER_ALIAS_MERGE_OK && n == 1 && !strcmp(list[0].shown, "Alpha"));
+    assert(MERGE(to) == CARRIER_ALIAS_MERGE_OK && n == 2 && !strcmp(list[1].shown, "Carrier One"));
     puts("carrier alias rules: all tests passed");
     return 0;
 }

@@ -20,6 +20,15 @@
       "tintColor": "#02D7E0",
       "versions": [
         {
+          "version": "2.0.10",
+          "buildVersion": "2000010",
+          "date": "2026-12-30",
+          "size": 8261975,
+          "downloadURL": "https://github.com/kolbicz/Cyanide-terminus/releases/download/beta-8/Cyanide-2.0.10-beta8.ipa",
+          "localizedDescription": "Cyanide Terminus Beta 8, for iOS 27.0 to 27.2.1 only: a fix for live tweaks that heated up or restarted the device, Cylinder page effects, a faster SnowBoard Lite, a new Log, Home and queue, and a complete Simplified Chinese translation. Still an early beta: a tweak run can crash or restart your device.",
+          "minOSVersion": "27.0"
+        },
+        {
           "version": "2.0.9",
           "buildVersion": "2000009",
           "date": "2026-12-29",

@@ -138,6 +138,8 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
     NSMutableArray *out = [NSMutableArray array];
     for (Package *p in self.allPackages) {
         if ([p.name rangeOfString:q options:opt].location != NSNotFound ||
+            [CyanideLocalized(p.name) rangeOfString:q options:opt].location != NSNotFound ||
+            [CyanideLocalized(p.shortDescription) rangeOfString:q options:opt].location != NSNotFound ||
             [p.shortDescription rangeOfString:q options:opt].location != NSNotFound) {
             [out addObject:p];
         }
@@ -157,7 +159,7 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
     (void)tableView;
     (void)section;
     if ([self.categoryName isEqualToString:@"In Development"]) {
-        return @"These tweaks are visible for continuity only. Installing is disabled because they do not work yet; the unfinished app/source paths remain for anyone who wants to pick them up.";
+        return CyanideLocalized(@"These tweaks are visible for continuity only. Installing is disabled because they do not work yet; the unfinished app/source paths remain for anyone who wants to pick them up.");
     }
     return nil;
 }
@@ -178,18 +180,18 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
     config.imageProperties.reservedLayoutSize = CGSizeMake(32.0, 32.0);
     config.imageProperties.maximumSize = CGSizeMake(32.0, 32.0);
     config.imageToTextPadding = 12.0;
-    config.text = pkg.name;
+    config.text = CyanideLocalized(pkg.name);
     config.textProperties.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
     if (disabledForInstall) config.textProperties.color = UIColor.secondaryLabelColor;
     if (pkg.isInstallDisabled && installed && pkg.installDisabledReason.length > 0 && pkg.shortDescription.length > 0) {
-        config.secondaryText = [NSString stringWithFormat:@"Installed, unsupported here · %@ · %@",
-                                pkg.installDisabledReason,
-                                pkg.shortDescription];
+        config.secondaryText = [NSString stringWithFormat:CyanideLocalized(@"Installed, unsupported here · %@ · %@"),
+                                CyanideLocalized(pkg.installDisabledReason),
+                                CyanideLocalized(pkg.shortDescription)];
     } else if (pkg.isInstallDisabled && installed && pkg.installDisabledReason.length > 0) {
-        config.secondaryText = [NSString stringWithFormat:@"Installed, unsupported here · %@",
-                                pkg.installDisabledReason];
+        config.secondaryText = [NSString stringWithFormat:CyanideLocalized(@"Installed, unsupported here · %@"),
+                                CyanideLocalized(pkg.installDisabledReason)];
     } else {
-        config.secondaryText = pkg.shortDescription;
+        config.secondaryText = CyanideLocalized(pkg.shortDescription);
     }
     config.secondaryTextProperties.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightRegular];
     config.secondaryTextProperties.color = (pkg.isInstallDisabled && pkg.installDisabledReason.length > 0)
@@ -285,7 +287,7 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
 
     if (pkg.isInstallDisabled && !pkg.isInstalled && intent == PackageQueueIntentNone) return nil;
     if (pkg.kind == PackageInstallKindDirectTool) {
-        UIContextualAction *open = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"Open" handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+        UIContextualAction *open = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:CyanideLocalized(@"Open") handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
             done(YES);
             [self navigateToSettingsSectionForPackage:pkg];
         }];
@@ -313,7 +315,7 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
         color = self.view.tintColor; symbol = @"play.circle";
     }
 
-    UIContextualAction *action = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:title handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+    UIContextualAction *action = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:CyanideLocalized(title) handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
         BOOL isInstall = (intent == PackageQueueIntentNone && !pkg.isInstalled);
         BOOL isUninstall = (intent == PackageQueueIntentNone && pkg.isInstalled);
         if (isInstall && [self packageNeedsThemeBeforeInstall:pkg]) { done(YES); [self navigateToSettingsSectionForPackage:pkg]; return; }

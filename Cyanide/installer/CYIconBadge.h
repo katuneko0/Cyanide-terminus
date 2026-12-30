@@ -10,8 +10,9 @@ NS_ASSUME_NONNULL_BEGIN
 UIImage *CYIconBadgeImage(NSString *sfSymbol, UIColor *color, CGFloat size);
 // Badge bitmaps are drawn for table cells, so the same few images were rendered
 // again for every cell on every reload. This returns the cached image for
-// (style, symbol, colour as resolved for the current appearance, size, scale)
-// and calls `render` only on a miss. Main thread, like the drawing itself.
+// (style, symbol, colour, size, scale) and calls `render` only on a miss, once
+// for light and once for dark: the image follows the appearance of the view
+// that shows it. Main thread, like the drawing itself.
 UIImage *CYIconBadgeCached(NSString *style, NSString *_Nullable sfSymbol, UIColor *color, CGFloat size,
                            UIImage * (NS_NOESCAPE ^render)(void));
 UIColor *CYSpectrumColor(NSUInteger index);
@@ -23,6 +24,11 @@ UIView *CYSectionHeaderView(NSString *title);
 extern const CGFloat kCYMainButtonHeight;
 UIColor *CYMainButtonTextColor(void);   // on the app's color, which is a bright one in dark mode
 UIButtonConfiguration *CYMainButtonConfiguration(NSString *_Nullable title, BOOL floating);
+
+// For a change of a whole screen: a picture of how `view` looked fades out over
+// the changes. They are laid out before, so nothing in them flies into place,
+// as it does when a new screen gets its first layout inside an animation.
+void CYFadeToChanges(UIView *view, void (NS_NOESCAPE ^changes)(void), void (^_Nullable completion)(void));
 
 // Navigation bar that widens the content inset on root (tab) screens so the
 // large title and the integrated search bar line up with the app's inset-grouped

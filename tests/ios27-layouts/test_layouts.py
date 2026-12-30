@@ -27,8 +27,8 @@ CASES = [("iPhone12,1", "24B156", "27.2.1", LIGHTNING, A13), ("iPhone12,3", "24B
          ("iPhone17,3", "24A446", "27.0.1", NEW, A18), ("iPhone17,4", "24A446", "27.0.1", NEW, A18),
          ("iPhone12,1", "24A446", "27.0.1", NEW, A13), ("iPhone12,3", "24A446", "27.0.1", NEW, A13),
          ("iPhone12,5", "24A446", "27.0.1", NEW, A13),
-         ("iPhone13,1", "24A446", "27.0.1", NEW, None), ("iPhone13,2", "24A446", "27.0.1", NEW, A14),
-         ("iPhone13,3", "24A446", "27.0.1", NEW, A14), ("iPhone13,4", "24A446", "27.0.1", NEW, None),
+         ("iPhone13,1", "24A446", "27.0.1", NEW, A14), ("iPhone13,2", "24A446", "27.0.1", NEW, A14),
+         ("iPhone13,3", "24A446", "27.0.1", NEW, A14), ("iPhone13,4", "24A446", "27.0.1", NEW, A14),
          ("iPhone14,2", "24A446", "27.0.1", NEW, A15), ("iPhone14,3", "24A446", "27.0.1", NEW, A15),
          ("iPhone14,4", "24A446", "27.0.1", NEW, A15), ("iPhone14,5", "24A446", "27.0.1", NEW, A15),
          ("iPhone14,6", "24A446", "27.0.1", NEW, A15), ("iPhone14,7", "24A446", "27.0.1", NEW, A15),
@@ -84,11 +84,11 @@ CASES = [("iPhone12,1", "24B156", "27.2.1", LIGHTNING, A13), ("iPhone12,3", "24B
 # iOS 27.0 (24A437) and its RC (24A435) use the 27.0.1 rows, except on phones that are
 # blocked there. There was no 24A435 firmware for the iPhone 18 Pro models or the
 # A13 iPhones. The A13 24A446 rows are preliminary (not yet run on-device).
-# iPhone13,2/13,3 are admitted on 24A446 only (PR #70). Apple's 27.0
+# The iPhone 12 models are admitted on 24A446 only (PR #70). Apple's 27.0
 # builds are not aliased for those phones, so keep them blocked there.
 CASES += [(m, b, "27.0", f,
            None if (b == "24A435" and (m.startswith("iPhone19,") or m.startswith("iPhone12,"))) or
-                   (m in ("iPhone13,2", "iPhone13,3") and b in ("24A435", "24A437"))
+                   (m.startswith("iPhone13,") and b in ("24A435", "24A437"))
            else want)
           for m, build, _, f, want in CASES if build == "24A446" for b in ("24A435", "24A437")]
 KEYS = dict(t_tro="off_thread_t_tro", ctid="off_thread_ctid", ast="off_thread_ast", threads="off_thread_task_threads_next",

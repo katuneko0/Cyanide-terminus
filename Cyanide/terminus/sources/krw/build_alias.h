@@ -38,10 +38,11 @@ static inline const char *KRWOffsetsBuild(const char *machine,
     static const char *const kDevices24A437Only[] = {
         "iPhone19,2", "iPhone19,3", "iPhone19,7",
         "iPhone12,1", "iPhone12,3", "iPhone12,5", "iPhone12,8",
-        // iPad Air 5 (iPad13,17): 24A437 and 24A446 have byte-identical
-        // com.apple.kernel and AppleH11ANEInterface images. Apple published
-        // no 24A435 firmware for this iPad.
-        "iPad13,17",
+        // iPad Air 5 (iPad13,16 and iPad13,17 share the iPad13,16_17
+        // kernelcache): 24A437 and 24A446 have byte-identical com.apple.kernel
+        // and AppleH11ANEInterface images. Apple published no 24A435 firmware
+        // for these iPads.
+        "iPad13,16", "iPad13,17",
     };
     if (!machine || !build) return build;
     if (strcmp(machine, "iPhone12,1") == 0 &&

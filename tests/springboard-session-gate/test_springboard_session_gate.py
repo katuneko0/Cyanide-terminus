@@ -34,7 +34,7 @@ before(duo, "BOOL TerminusDuoGeneralSessionStartWithLogger(", "terminus_backend_
        "terminus_backend_transition_to_helper")
 before(settings, "static BOOL settings_ensure_springboard_remote_call_locked(void)\n{", GATE, "TerminusDuoGeneralSessionStart")
 # The tools say so before they ask for or start a kernel run.
-# Lock Screen Duration needs no session on iOS 27, so it works there too.
+# Lock Screen Timeout needs no session on iOS 27, so it works there too.
 before(settings, "static bool settings_apply_lock_screen_duration_body(long long seconds)\n{",
        "if (file_access_applies()) return cy_lock_duration_set(seconds);", "settings_ensure_springboard_remote_call_locked")
 before(settings, "static long long settings_read_lock_screen_duration(void)\n{",

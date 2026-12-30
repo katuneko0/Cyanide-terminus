@@ -249,7 +249,7 @@
 		<string>ใช้การเปลี่ยนแปลงหรือไม่</string>
 		<key>Apply Installer changes right away</key>
 		<string>ใช้การเปลี่ยนแปลงของตัวติดตั้งทันที</string>
-		<key>Apply Lock Screen Duration</key>
+		<key>Apply Lock Screen Timeout</key>
 		<string>ใช้ระยะเวลาของหน้าจอล็อก</string>
 		<key>Apply only this tweak now? The rest of the queue stays as it is.</key>
 		<string>ใช้เฉพาะทวีคนี้ตอนนี้หรือไม่ รายการอื่นในคิวจะคงเดิม</string>
@@ -677,7 +677,7 @@
 		<string>เปิดบริการหาตำแหน่งที่ตั้งแล้ว</string>
 		<key>Location Simulator</key>
 		<string>ตัวจำลองตำแหน่งที่ตั้ง</string>
-		<key>Lock Screen Duration</key>
+		<key>Lock Screen Timeout</key>
 		<string>ระยะเวลาของหน้าจอล็อก</string>
 		<key>Log</key>
 		<string>บันทึก</string>

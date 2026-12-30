@@ -106,7 +106,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CarPlay"
+            "value": "CarPlay 车载"
           }
         },
         "es": {
@@ -260,7 +260,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CarPlay 用时比预期更长。"
+            "value": "CarPlay 车载的响应时间比预期长。"
           }
         }
       }
@@ -282,7 +282,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无需 Siri 的 CarPlay"
+            "value": "无需 Siri 使用 CarPlay 车载"
           }
         },
         "es": {
@@ -436,7 +436,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cyanide 无法接收此请求。"
+            "value": "Cyanide 无法处理此请求。"
           }
         }
       }
@@ -458,7 +458,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "允许在当前连接中关闭 Siri 时启动 CarPlay。"
+            "value": "关闭 Siri 时也能启动 CarPlay 车载，仅对当前连接有效。"
           }
         },
         "es": {
@@ -700,7 +700,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "定位服务用时比预期更长。"
+            "value": "定位服务的响应时间比预期长。"
           }
         }
       }
@@ -722,7 +722,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "定位服务已开启"
+            "value": "开启定位服务"
           }
         },
         "es": {
@@ -988,7 +988,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Cyanide，以便在当前连接中关闭 Siri 时启动 CarPlay。"
+            "value": "打开 Cyanide，让 CarPlay 车载在 Siri 关闭时也能启动，仅对当前连接有效。"
           }
         },
         "es": {
@@ -1076,7 +1076,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Cyanide 以重新启动设备。需要先前运行 Cyanide 时获得的内核访问权限。"
+            "value": "打开 Cyanide 并重启设备。需要此前运行 Cyanide 时获得的内核访问权限。"
           }
         },
         "es": {
@@ -1164,7 +1164,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Cyanide 以重新启动 SpringBoard。运行中的微调会先停止。"
+            "value": "打开 Cyanide 并重新启动 SpringBoard。实时插件会先停止。"
           }
         },
         "es": {
@@ -1252,7 +1252,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Cyanide 以开启或关闭定位服务。"
+            "value": "打开 Cyanide 并开启或关闭定位服务。"
           }
         },
         "es": {
@@ -1428,7 +1428,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过 Cyanide 重新启动设备。需要先前运行时获得的内核访问权限。"
+            "value": "通过 Cyanide 重启设备。需要此前运行时获得的内核访问权限。"
           }
         },
         "es": {
@@ -1516,7 +1516,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Respring"
+            "value": "注销"
           }
         },
         "es": {
@@ -1846,7 +1846,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "重启用时比预期更长。"
+            "value": "重启所需的时间比预期长。"
           }
         }
       }
@@ -1934,7 +1934,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Respring 用时比预期更长。"
+            "value": "注销所需的时间比预期长。"
           }
         }
       }
@@ -2023,6 +2023,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "يشغّل خدمات الموقع أو يوقفها عبر Cyanide."
+          }
+        }
+      }
+    },
+    "Location Services Action": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位服务操作"
+          }
+        }
+      }
+    },
+    "Toggle": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换"
+          }
+        }
+      }
+    },
+    "Turn On": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启"
+          }
+        }
+      }
+    },
+    "Turn Off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "Action": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作"
+          }
+        }
+      }
+    },
+    "${action} Location Services": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "${action}定位服务"
+          }
+        }
+      }
+    },
+    "Opens Cyanide to turn Location Services on, off, or toggle it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Cyanide 并开启、关闭或切换定位服务。"
           }
         }
       }

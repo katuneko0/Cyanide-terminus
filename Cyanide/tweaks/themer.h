@@ -47,7 +47,16 @@ bool themer_repaint_dynamic_cached_views_in_session(void);
 // dynamic-only repair and is meant for initial/event-triggered SnowBoard Lite
 // repairs so newly visible pages can lazily pick up their themed images.
 bool themer_repaint_visible_theme_views_in_session(void);
+
+// Same, for the page the user sees (its SBIconListView) and the dock only, and
+// without touching icons that already show their theme image. With 0 it looks
+// at every icon list on screen: a folder or the App Library is open.
+bool themer_repaint_page_in_session(uint64_t pageListView);
 #endif
+
+// Give the icons their own class and image back. Call it before
+// themer_stop_in_session, which forgets what was themed.
+bool themer_restore_stock_in_session(void);
 
 // Release the in-SB UIImage cache. SB will re-render native icons on its
 // next layout pass.

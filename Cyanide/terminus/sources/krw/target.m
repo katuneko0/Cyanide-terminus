@@ -79,7 +79,8 @@ static BOOL KRWIsIPadAir5M1(void) {
         sysctlbyname("kern.osversion", build, &buildSize, NULL, 0) != 0) {
         return NO;
     }
-    return strcmp(machine, "iPad13,17") == 0 &&
+    return (strcmp(machine, "iPad13,16") == 0 ||
+            strcmp(machine, "iPad13,17") == 0) &&
         strcmp(KRWOffsetsBuild(machine, build), "24A446") == 0;
 }
 
